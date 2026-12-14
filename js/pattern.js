@@ -197,6 +197,69 @@
     return out;
   }
 
+  /** Cuentas que de verdad se pueden tejer juntas con la de (x, y), según la técnica. */
+  function neighbors(tech, W, H, i) {
+    const off = TECHS[tech].offset, x = i % W, y = (i - x) / W;
+    let list;
+    if (off === "rows") { // brick: cada cuenta se apoya en dos de la fila vecina
+      const a = y % 2 === 1 ? 0 : -1;
+      list = [[-1, 0], [1, 0], [a, -1], [a + 1, -1], [a, 1], [a + 1, 1]];
+    } else if (off === "cols") { // peyote: igual, pero entre columnas
+      const a = x % 2 === 1 ? 0 : -1;
+      list = [[0, -1], [0, 1], [-1, a], [-1, a + 1], [1, a], [1, a + 1]];
+    } else list = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const out = [];
+    for (const [dx, dy] of list) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < W && ny < H) out.push(ny * W + nx);
+    }
+    return out;
+  }
+
+  /** Grupos de cuentas unidas entre sí, del más grande al más chico. */
+  function pieces(grid, W, H, tech) {
+    const seen = new Uint8Array(W * H), out = [];
+    for (let s = 0; s < W * H; s++) {
+      if (seen[s] || grid[s] === EMPTY) continue;
+      const group = [s];
+      seen[s] = 1;
+      for (let k = 0; k < group.length; k++) {
+        for (const j of neighbors(tech, W, H, group[k])) if (!seen[j] && grid[j] !== EMPTY) { seen[j] = 1; group.push(j); }
+      }
+      out.push(group);
+    }
+    return out.sort((a, b) => b.length - a.length);
+  }
+
+  /**
+   * Una pieza tejida no puede tener partes flotando: cada parte suelta se une por el
+   * camino más corto (con su propio color); las motas lejanas se quitan.
+   */
+  function connect(grid, W, H, tech) {
+    for (let guard = 0; guard < 200; guard++) {
+      const groups = pieces(grid, W, H, tech);
+      if (groups.length < 2) return;
+      const main = groups[0], from = new Int32Array(W * H).fill(-1), queue = main.slice();
+      main.forEach((i) => { from[i] = i; });
+      let found = -1;
+      for (let k = 0; k < queue.length && found < 0; k++) {
+        for (const j of neighbors(tech, W, H, queue[k])) {
+          if (from[j] >= 0) continue;
+          from[j] = queue[k];
+          if (grid[j] !== EMPTY) { found = j; break; }
+          queue.push(j);
+        }
+      }
+      if (found < 0) return;
+      const path = [];
+      for (let i = from[found]; grid[i] === EMPTY; i = from[i]) path.push(i);
+      const group = groups.find((g) => g.includes(found));
+      const speck = (group.length <= 2 && path.length > 3) || (group.length < main.length * 0.03 && path.length > 5);
+      if (speck) group.forEach((i) => { grid[i] = EMPTY; });
+      else path.forEach((i) => { grid[i] = grid[found]; });
+    }
+  }
+
   function generate(opts) {
     const { img, tech, bead, maxColors } = opts;
     const pixel = opts.rows > 0, simple = pixel || opts.simple;
@@ -398,6 +461,8 @@
     } else {
       for (let i = 0; i < W * H; i++) grid[i] = empty[i] ? EMPTY : nearest(labs[i]);
     }
+
+    connect(grid, W, H, tech);
 
     // ordenar por uso y asignar letras (quedan fijas aunque se edite)
     const counts = new Array(subset.length).fill(0);
@@ -635,5 +700,5 @@
     }
   }
 
-  window.Pattern = { EMPTY, BEADS, TECHS, SYMBOLS, cellMM, widthForCm, cmForWidth, pixelGrid, generate, finalize, materials, buildSteps, draw, layout, hit, nextSymbol, hex2rgb, textColorFor };
+  window.Pattern = { EMPTY, BEADS, TECHS, SYMBOLS, cellMM, widthForCm, cmForWidth, pixelGrid, generate, pieces, finalize, materials, buildSteps, draw, layout, hit, nextSymbol, hex2rgb, textColorFor };
 })();
