@@ -41,7 +41,7 @@
   }
 
   // ---------- Ajustes ----------
-  const SETTINGS = ["size", "simple", "width", "colors", "bead", "start", "dither", "mirror", "brightness", "contrast", "saturation", "bgColor"];
+  const SETTINGS = ["size", "simple", "guide", "width", "colors", "bead", "start", "dither", "mirror", "brightness", "contrast", "saturation", "bgColor"];
   const OUTPUTS = { width: "vWidth", colors: "vColors", brightness: "vBr", contrast: "vCt", saturation: "vSa", zoom: "vZoom", tol: "vTol" };
   const isCheck = (id) => $(id).type === "checkbox";
   function readSettings() {
@@ -200,7 +200,7 @@
     return Object.assign({
       cell: +$("zoom").value, symbols: $("symbols").checked, highlight: hl === -1 ? null : hl,
       step: showing ? state.steps[state.step] : null, start: $("start").value,
-      dpr: window.devicePixelRatio || 1, showEmpty: state.editing,
+      dpr: window.devicePixelRatio || 1, showEmpty: state.editing, grid: $("guide").checked,
     }, extra);
   }
   const redraw = () => { if (state.pat) P.draw($("chart"), state.pat, view()); };
@@ -215,7 +215,7 @@
   function fitZoom() {
     if (chosenZoom()) { setZoom(chosenZoom()); return; }
     const wrap = $("chartWrap").clientWidth || 600;
-    const cell = Math.floor((wrap - 70) / (state.pat.W + 0.5));
+    const cell = Math.floor((wrap - 70) / (state.pat.W + 0.5 + ($("guide").checked ? 4 : 0)));
     setZoom(Math.max(11, Math.min(28, cell)));
   }
 
@@ -359,7 +359,7 @@
     let down = false, raf = 0, dirty = false;
     function cellAt(e) {
       const r = cv.getBoundingClientRect();
-      return P.hit(state.pat, +$("zoom").value, e.clientX - r.left, e.clientY - r.top);
+      return P.hit(state.pat, +$("zoom").value, e.clientX - r.left, e.clientY - r.top, $("guide").checked);
     }
     function apply(e) {
       const c = cellAt(e); if (!c) return;
@@ -511,7 +511,7 @@
   function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 600); }
   function thumb() {
     const c = document.createElement("canvas");
-    P.draw(c, state.pat, view({ cell: Math.max(2, Math.min(6, 120 / state.pat.W)), symbols: false, step: null, highlight: null, showEmpty: false, dpr: 1 }));
+    P.draw(c, state.pat, view({ cell: Math.max(2, Math.min(6, 120 / state.pat.W)), symbols: false, step: null, highlight: null, showEmpty: false, grid: false, dpr: 1 }));
     return c.toDataURL("image/png");
   }
   function record() {
@@ -827,10 +827,32 @@
       fn(state.pat, state.steps);
     } finally { state.pat = pat; state.steps = steps; }
   }
+  /** La imagen descargada lleva abajo qué color es cada letra, para tejer solo con ella. */
+  function withLegend(chart, p) {
+    const rows = getMaterials().rows, line = 26, width = Math.max(chart.width, 320);
+    const out = document.createElement("canvas");
+    out.width = width; out.height = chart.height + line * (rows.length + 1) + 12;
+    const x = out.getContext("2d");
+    x.fillStyle = "#fffdf8"; x.fillRect(0, 0, out.width, out.height);
+    x.drawImage(chart, 0, 0);
+    x.textBaseline = "middle"; x.font = "14px system-ui, sans-serif";
+    let y = chart.height + line / 2;
+    rows.forEach((c) => {
+      x.fillStyle = c.hex; x.fillRect(12, y - 9, 18, 18);
+      x.strokeStyle = "rgba(0,0,0,.35)"; x.strokeRect(12, y - 9, 18, 18);
+      x.textAlign = "center"; x.fillStyle = c.text; x.fillText(c.symbol, 21, y + 1);
+      x.textAlign = "left"; x.fillStyle = "#222";
+      x.fillText(c.code + " · " + c.name + " · " + fmt(c.count), 40, y, width - 48);
+      y += line;
+    });
+    x.fillStyle = "#222"; x.font = "600 14px system-ui, sans-serif";
+    x.fillText("Total: " + fmt(p.beadCount) + " cuentas", 12, y);
+    return out;
+  }
   $("pngBtn").addEventListener("click", () => withCropped((p) => {
     const c = document.createElement("canvas");
     P.draw(c, p, exportView({ cell: 24, footer: footer() }));
-    c.toBlob((blob) => (blob ? download(slug($("projName").value) + ".png", blob) : notify("La plantilla es demasiado grande para PNG; usa Imprimir / PDF.", "error")));
+    withLegend(c, p).toBlob((blob) => (blob ? download(slug($("projName").value) + ".png", blob) : notify("La plantilla es demasiado grande para PNG; usa Imprimir / PDF.", "error")));
   }));
   $("csvBtn").addEventListener("click", () => withCropped(() => {
     const m = getMaterials();
@@ -932,6 +954,7 @@
   $("zoomOut").addEventListener("click", () => userZoom(+$("zoom").value - 3));
   $("zoomFit").addEventListener("click", () => { Store.pref.set(ZOOM_KEY, null); if (state.pat) fitZoom(); });
   $("symbols").addEventListener("change", redraw);
+  $("guide").addEventListener("change", () => { fitZoom(); redraw(); });
   $("autoBg").addEventListener("change", () => Store.pref.set("tramaly.autobg", $("autoBg").checked));
   ["mExtra", "mPack", "mPrice", "mPerGram"].forEach((id) => $(id).addEventListener("input", () => {
     Store.pref.set(matKey(), materialOptions()); if (state.pat) renderMaterials();

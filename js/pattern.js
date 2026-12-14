@@ -664,25 +664,28 @@
 
   // ---------- Dibujo ----------
   const MARGIN = 26;
-  function layout(pat, cell, region) {
+  const PAD = 2; // posiciones vacías alrededor cuando se muestra la cuadrícula de guía
+  function layout(pat, cell, region, grid) {
     const b = BEADS[pat.bead];
     const [mw, mh] = pat.cellMM;
     const cw = cell, ch = cell * (mh / mw);
     const off = TECHS[pat.tech].offset;
-    const r = region || { x0: 0, y0: 0, w: pat.W, h: pat.H };
+    const pad = grid ? PAD : 0;
+    const r = region || { x0: -pad, y0: -pad, w: pat.W + pad * 2, h: pat.H + pad * 2 };
     const width = MARGIN * 2 + r.w * cw + (off === "rows" ? cw / 2 : 0);
     const height = MARGIN * 2 + r.h * ch + (off === "cols" ? ch / 2 : 0);
     return { cw, ch, off, r, width: Math.ceil(width), height: Math.ceil(height), round: b.d === b.l };
   }
   function beadPos(L, x, y) {
     return [
-      MARGIN + (x - L.r.x0) * L.cw + (L.off === "rows" && y % 2 === 1 ? L.cw / 2 : 0),
-      MARGIN + (y - L.r.y0) * L.ch + (L.off === "cols" && x % 2 === 1 ? L.ch / 2 : 0),
+      MARGIN + (x - L.r.x0) * L.cw + (L.off === "rows" && y & 1 ? L.cw / 2 : 0),
+      MARGIN + (y - L.r.y0) * L.ch + (L.off === "cols" && x & 1 ? L.ch / 2 : 0),
     ];
   }
   /** Celda bajo un punto (px, py en coordenadas CSS del dibujo completo). */
-  function hit(pat, cell, px, py) {
-    const L = layout(pat, cell);
+  function hit(pat, cell, px, py, grid) {
+    const L = layout(pat, cell, null, grid);
+    px -= L.r.x0 * -L.cw; py -= L.r.y0 * -L.ch;
     let x, y;
     if (L.off === "cols") {
       x = Math.floor((px - MARGIN) / L.cw);
@@ -705,7 +708,7 @@
 
   /** view: {cell, symbols, highlight, step, start, footer, dpr, region, showEmpty} */
   function draw(canvas, pat, view) {
-    const L = layout(pat, view.cell, view.region);
+    const L = layout(pat, view.cell, view.region, view.grid);
     const footerH = view.footer ? 22 : 0;
     // Safari/iOS limita el área del canvas (~16 M px): reducimos la resolución si hace falta
     const dpr = Math.min(view.dpr || 1, Math.sqrt(12e6 / (L.width * (L.height + footerH))));
@@ -728,9 +731,16 @@
 
     for (let y = y0; y < y0 + h; y++) {
       for (let x = x0; x < x0 + w; x++) {
-        const ci = pat.grid[y * pat.W + x];
+        const inside = x >= 0 && y >= 0 && x < pat.W && y < pat.H;
+        const ci = inside ? pat.grid[y * pat.W + x] : EMPTY;
         const [bx, by] = beadPos(L, x, y);
         if (ci === EMPTY) {
+          if (view.grid) { // como en las guías impresas: cada posición se ve
+            ctx.globalAlpha = 1; ctx.fillStyle = "#fff";
+            rr(ctx, bx + gap, by + gap, L.cw - gap * 2, L.ch - gap * 2, radius);
+            ctx.fill();
+            ctx.strokeStyle = "#a9c0cc"; ctx.lineWidth = 1; ctx.stroke();
+          }
           if (view.showEmpty) { // al editar: un punto marca la posición vacía (no es una cuenta)
             ctx.globalAlpha = 1; ctx.fillStyle = "#cfc4b2";
             ctx.beginPath(); ctx.arc(bx + L.cw / 2, by + L.ch / 2, Math.max(1, view.cell * 0.09), 0, 7); ctx.fill();
@@ -748,6 +758,10 @@
         // contorno para que los colores claros se distingan del fondo
         const pale = col.text === "#111";
         ctx.strokeStyle = pale ? "rgba(0,0,0,.45)" : "rgba(0,0,0,.22)"; ctx.lineWidth = pale ? 1 : 0.7; ctx.stroke();
+        if (view.grid && view.cell >= 9) { // brillo, para que se vea como cuenta
+          ctx.fillStyle = "rgba(255,255,255,.22)";
+          ctx.fillRect(bx + gap + radius / 2, by + gap + L.ch * 0.12, L.cw - gap * 2 - radius, L.ch * 0.16);
+        }
         if (view.symbols && view.cell >= 9) {
           ctx.fillStyle = col.text;
           ctx.fillText(col.symbol, bx + L.cw / 2, by + L.ch / 2 + 0.5);
@@ -759,12 +773,13 @@
     ctx.fillStyle = "#8a7f72";
     ctx.font = "500 10px system-ui, sans-serif";
     const every = view.cell < 14 ? 10 : 5;
-    for (let x = x0; x < x0 + w; x++) {
-      if ((x + 1) % every === 0 || x === x0) ctx.fillText(String(x + 1), MARGIN + (x - x0) * L.cw + L.cw / 2, MARGIN / 2);
+    const everyRow = view.grid && view.cell >= 14 ? 1 : every; // para no perder la fila al tejer
+    for (let x = Math.max(0, x0); x < Math.min(pat.W, x0 + w); x++) {
+      if ((x + 1) % every === 0 || x === Math.max(0, x0)) ctx.fillText(String(x + 1), MARGIN + (x - x0) * L.cw + L.cw / 2, MARGIN / 2);
     }
-    for (let y = y0; y < y0 + h; y++) {
+    for (let y = Math.max(0, y0); y < Math.min(pat.H, y0 + h); y++) {
       const n = view.start === "bottom" ? pat.H - y : y + 1;
-      if (n % every === 0 || y === y0) ctx.fillText(String(n), MARGIN / 2, MARGIN + (y - y0) * L.ch + L.ch / 2);
+      if (n % everyRow === 0 || y === Math.max(0, y0)) ctx.fillText(String(n), MARGIN / 2, MARGIN + (y - y0) * L.ch + L.ch / 2);
     }
     if (view.footer) {
       ctx.fillStyle = "#a49a8c";
