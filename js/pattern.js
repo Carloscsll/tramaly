@@ -338,7 +338,7 @@
     // cierra huecos de una cuenta para que el trazo se vea seguido y no punteado
     const raw = Uint8Array.from(mark);
     for (let c = 0; c < W * H; c++) {
-      if (raw[c] || clear.has(c) || !inner(c)) continue;
+      if (raw[c] || clear.has(c) || !inner(c) || subset[grid[c]].lab[0] > 85) continue; // en blanco uniría trazos distintos
       const on = near(c).filter((j) => raw[j]);
       if (on.some((a) => on.some((b) => a < b && !near(a).includes(b)))) mark[c] = 1;
     }
@@ -350,7 +350,8 @@
       const group = [s];
       seen[s] = 1;
       for (let k = 0; k < group.length; k++) for (const j of near(group[k])) if (mark[j] && !seen[j]) { seen[j] = 1; group.push(j); }
-      if (group.length >= 3) runs.push(group);
+      // sobre blanco, un trazo corto (bigote, boca) ya se distingue
+      if (group.length >= (group.some((c) => subset[grid[c]].lab[0] > 85) ? 2 : 3)) runs.push(group);
     }
     runs.sort((a, b) => b.length - a.length);
     let budget = Math.round(grid.filter((v) => v !== EMPTY).length * 0.24);
@@ -368,7 +369,10 @@
         if (turn > Math.PI) turn = Math.PI * 2 - turn;
         // mismo tono pero claramente más oscuro, para que la línea se note
         if (chroma > 12 && (turn > 0.75 || c < chroma * 0.35)) return;
-        const s = (chroma > 12 ? turn * 30 : c) + Math.abs(drop - 28);
+        if (base[1] > -3 && p.lab[1] < -3) return; // nada verdoso sobre cremas o cafés
+        // sobre blanco, negro como el dibujo; sobre cremas, café y no mostaza
+        const target = base[0] > 85 && chroma <= 12 ? 85 : base[0] > 80 && chroma <= 28 ? 42 : 28;
+        const s = (chroma > 12 ? turn * 30 : c) + Math.abs(drop - target);
         if (s < score) { score = s; pick = p; }
       });
       let out = k;
@@ -392,6 +396,31 @@
         if (k !== base) { grid[c] = k; budget--; }
       }
     }
+  }
+
+  /**
+   * Contorno grueso (caricaturas de línea marcada): es parte del dibujo, así que la
+   * orilla completa va oscura. Los contornos finos no, para no tapar los colores.
+   */
+  function boldOutline(grid, W, H, tech, S, labs, empty, subset) {
+    let ink = 0;
+    for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
+    if (subset[ink].lab[0] > 32) return;
+    const full = TECHS[tech].offset ? 6 : 4, SW = W * S, edge = [];
+    for (let c = 0; c < W * H; c++) {
+      if (grid[c] === EMPTY || neighbors(tech, W, H, c).filter((j) => grid[j] !== EMPTY).length >= full) continue;
+      const x = c % W, y = (c - x) / W;
+      let dark = 0, solid = 0;
+      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
+        const i = (y * S + v) * SW + x * S + u;
+        if (empty[i]) continue;
+        solid++;
+        if (labs[i][0] < 35) dark++;
+      }
+      edge.push([c, solid ? dark / solid : 0]);
+    }
+    if (edge.filter((e) => e[1] >= 0.4).length < edge.length * 0.6) return;
+    edge.forEach(([c, share]) => { if (share >= 0.2) grid[c] = ink; });
   }
 
   function generate(opts) {
@@ -623,7 +652,12 @@
         }
       }
       if (!pixel) detailLines(src, opts.mirror, grid, W, H, tech, subset, palette,
-        features.flatMap((blob) => blob.map((i) => Math.floor(Math.floor(i / SW) / S) * W + Math.floor((i % SW) / S))));
+        features.filter((blob) => { // solo manchas redondas (ojos, nariz), no trozos de línea
+          const xs = blob.map((i) => i % SW), ys = blob.map((i) => Math.floor(i / SW));
+          const w = Math.max(...xs) - Math.min(...xs) + 1, h = Math.max(...ys) - Math.min(...ys) + 1;
+          return w < h * 1.8 && h < w * 1.8 && blob.length >= w * h * 0.55;
+        }).flatMap((blob) => blob.map((i) => Math.floor(Math.floor(i / SW) / S) * W + Math.floor((i % SW) / S))));
+      if (!pixel) boldOutline(grid, W, H, tech, S, labs, empty, subset);
       // ojos y boca: se marcan al final para que la limpieza no los borre
       let ink = 0;
       for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
@@ -635,7 +669,7 @@
         }
         const best = Math.max(...cells.values());
         // al menos una cuenta; más solo si la mancha de verdad cubre otra
-        for (const [cell, n] of cells) if (grid[cell] !== EMPTY && (n === best || n >= S * S * 0.35)) grid[cell] = ink;
+        for (const [cell, n] of cells) if (grid[cell] !== EMPTY && (n === best || n >= S * S * 0.25)) grid[cell] = ink;
       }
       if (grid.every((v) => v === EMPTY)) throw new Error("empty");
     } else {
