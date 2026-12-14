@@ -6,7 +6,7 @@
  *            ACCESS_CODE     (código largo que escribirá la clienta en la app)
  * Opcional:  GEMINI_MODEL
  */
-const ORIGINS = ["https://carloscsll.github.io", "http://localhost:8765"];
+const ORIGINS = ["https://tramaly.vercel.app", "https://carloscsll.github.io", "http://localhost:8765"];
 const MODEL = "gemini-nano-banana-3";
 const MAX_IMAGE = 6_000_000; // caracteres base64
 
