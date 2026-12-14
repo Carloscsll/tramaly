@@ -61,11 +61,14 @@
     if (!$("bead").value) $("bead").value = "delica";
     syncControls();
   }
+  const ADJUST = ["brightness", "contrast", "saturation"];
+  const resetAdjust = () => ADJUST.forEach((id) => ($(id).value = 0));
   function syncControls() {
     Object.entries(OUTPUTS).forEach(([id, out]) => ($(out).textContent = $(id).value));
     $("techs").querySelectorAll(".tech").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === state.tech));
     $("sizes").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === $("size").value));
     $("dither").disabled = $("simple").checked;
+    $("adjNote").hidden = ADJUST.every((id) => +$(id).value === 0);
     if (document.activeElement !== $("widthCm")) $("widthCm").value = P.cmForWidth(+$("width").value, state.tech, $("bead").value).toFixed(1);
   }
 
@@ -615,6 +618,9 @@
     if (saveTimer) await save();
     clearTimeout(regenTimer);
     Background.load(img);
+    resetAdjust(); // los ajustes de la imagen anterior deforman los colores de la nueva
+    if (SIZE_COLORS[$("size").value]) $("colors").value = SIZE_COLORS[$("size").value];
+    syncControls();
     const removed = $("autoBg").checked && $("bgColor").value === "none" ? Background.detect() : 0;
     Object.assign(state, { projectId: newProjectId(), master: null, step: -1, editing: false, showStep: true });
     $("projName").value = name.replace(/\.[a-z0-9]+$/i, "").slice(0, 60);
@@ -774,6 +780,7 @@
     if (SIZE_COLORS[v]) { $("colors").value = SIZE_COLORS[v]; $("simple").checked = true; }
     syncControls(); requestRegen();
   }
+  $("adjReset").addEventListener("click", () => { resetAdjust(); syncControls(); requestRegen(); });
   $("size").addEventListener("change", () => chooseSize($("size").value));
   $("sizes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
   $("zoom").addEventListener("input", () => userZoom(+$("zoom").value));
