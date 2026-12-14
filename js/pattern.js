@@ -64,26 +64,68 @@
   }
 
   /**
+   * Limpieza para diseños sencillos: quita cuentas sueltas de color parecido al de
+   * alrededor (las muy contrastadas, como un ojo, se respetan) y los trocitos separados.
+   */
+  function tidy(grid, W, H, cols) {
+    const around = (i) => {
+      const x = i % W, y = (i / W) | 0, out = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if ((dx || dy) && nx >= 0 && ny >= 0 && nx < W && ny < H) out.push(ny * W + nx);
+      }
+      return out;
+    };
+    const groups = (same) => {
+      const seen = new Uint8Array(W * H), out = [];
+      for (let i = 0; i < W * H; i++) {
+        if (seen[i] || grid[i] === EMPTY) continue;
+        const g = [i]; seen[i] = 1;
+        for (let k = 0; k < g.length; k++) for (const n of around(g[k])) {
+          if (!seen[n] && grid[n] !== EMPTY && same(grid[n], grid[i])) { seen[n] = 1; g.push(n); }
+        }
+        out.push(g);
+      }
+      return out;
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      for (const g of groups((a, b) => a === b)) {
+        if (g.length > 2) continue;
+        const v = grid[g[0]], tally = new Map();
+        for (const i of g) for (const n of around(i)) if (grid[n] !== EMPTY && grid[n] !== v) tally.set(grid[n], (tally.get(grid[n]) || 0) + 1);
+        const best = [...tally].sort((a, b) => b[1] - a[1])[0];
+        if (best && d2(cols[v].lab, cols[best[0]].lab) < 1600) for (const i of g) grid[i] = best[0];
+      }
+    }
+    const pieces = groups(() => true);
+    if (pieces.some((g) => g.length > 2)) pieces.forEach((g) => { if (g.length <= 2) g.forEach((i) => (grid[i] = EMPTY)); });
+  }
+
+  /**
    * Genera la plantilla maestra (sin recortar).
    * opts: {img, width, tech, bead, maxColors, dither, mirror, brightness,
-   *        contrast, saturation, palette:[{id,code,name,hex}], bg:"none"|"#rrggbb"}
+   *        contrast, saturation, palette:[{id,code,name,hex}], bg:"none"|"#rrggbb", simple}
    */
   function generate(opts) {
-    const { img, tech, bead, maxColors, dither } = opts;
+    const { img, tech, bead, maxColors, simple } = opts;
+    const dither = opts.dither && !simple;
     const W = Math.max(4, Math.min(150, Math.round(opts.width)));
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const [cw, ch] = cellMM(tech, bead);
     const H = Math.max(2, Math.round(W * (ih / iw) * (cw / ch)));
     if (H > 400) throw new Error("tall");
 
+    // en modo sencillo cada cuenta se decide por el color que más se repite en su zona
+    const S = simple ? Math.max(3, Math.min(8, Math.round(480 / Math.max(W, H)))) : 1;
+    const SW = W * S, SH = H * S;
     const cv = document.createElement("canvas");
-    cv.width = W; cv.height = H;
+    cv.width = SW; cv.height = SH;
     const ctx = cv.getContext("2d", { willReadFrequently: true });
     const useEmpty = opts.bg === "none"; // fondo quitado = sin cuenta
-    if (!useEmpty) { ctx.fillStyle = opts.bg; ctx.fillRect(0, 0, W, H); }
+    if (!useEmpty) { ctx.fillStyle = opts.bg; ctx.fillRect(0, 0, SW, SH); }
     // reducción por pasos para mejor calidad
     let src = img, sw = iw, sh = ih;
-    while (sw / 2 > W * 2 && sh / 2 > H * 2) {
+    while (sw / 2 > SW * 2 && sh / 2 > SH * 2) {
       const t = document.createElement("canvas");
       t.width = Math.round(sw / 2); t.height = Math.round(sh / 2);
       const tc = t.getContext("2d");
@@ -92,16 +134,17 @@
       src = t; sw = t.width; sh = t.height;
     }
     ctx.imageSmoothingQuality = "high";
-    if (opts.mirror) { ctx.translate(W, 0); ctx.scale(-1, 1); }
-    ctx.drawImage(src, 0, 0, W, H);
-    const data = ctx.getImageData(0, 0, W, H).data;
+    if (opts.mirror) { ctx.translate(SW, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(src, 0, 0, SW, SH);
+    const data = ctx.getImageData(0, 0, SW, SH).data;
+    const N = SW * SH;
 
     const br = (opts.brightness || 0) * 2.55;
     const ct = 1 + (opts.contrast || 0) / 100;
     const sa = 1 + (opts.saturation || 0) / 100;
-    const px = new Float32Array(W * H * 3);
-    const empty = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) {
+    const px = new Float32Array(N * 3);
+    const empty = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
       if (useEmpty && data[i * 4 + 3] < 128) empty[i] = 1;
       let r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
       const gray = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -115,15 +158,21 @@
     const palette = opts.palette.map((p) => Object.assign({ lab: rgb2lab(...hex2rgb(p.hex)) }, p));
 
     // k-means en Lab sobre una muestra de píxeles
-    const labs = new Array(W * H);
-    for (let i = 0; i < W * H; i++) labs[i] = rgb2lab(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]);
+    const labs = new Array(N);
+    for (let i = 0; i < N; i++) labs[i] = rgb2lab(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]);
     const rnd = mulberry32(12345);
     const idx = [];
     for (let i = 0; i < labs.length; i++) if (!empty[i]) idx.push(i);
     if (!idx.length) throw new Error("empty");
+    let pool = idx;
+    if (simple) { // elegir colores de zonas lisas, sin orillas ni brillos sueltos
+      const flat = idx.filter((i) => i % SW < SW - 2 && i + SW * 2 < N && !empty[i + 2] && !empty[i + SW * 2] &&
+        d2(labs[i], labs[i + 2]) < 80 && d2(labs[i], labs[i + SW * 2]) < 80);
+      if (flat.length > 200) pool = flat;
+    }
     const sample = [];
-    const stride = Math.max(1, Math.floor(idx.length / 8000));
-    for (let k = 0; k < idx.length; k += stride) sample.push(labs[idx[k]]);
+    const stride = Math.max(1, Math.floor(pool.length / 8000));
+    for (let k = 0; k < pool.length; k += stride) sample.push(labs[pool[k]]);
     const K = Math.min(maxColors, palette.length, sample.length);
     const cent = [sample[Math.floor(rnd() * sample.length)].slice()];
     while (cent.length < K) {
@@ -146,10 +195,18 @@
 
     // Cada centroide -> color de paleta más cercano (sin repetir)
     const chosen = [];
+    if (simple) { // primero los más usados, para fundir tonos casi iguales en uno solo
+      const n = cent.map(() => 0);
+      for (const s of sample) { let bi = 0; for (let c = 1; c < cent.length; c++) if (d2(s, cent[c]) < d2(s, cent[bi])) bi = c; n[bi]++; }
+      cent.splice(0, cent.length, ...cent.map((c, i) => [c, n[i]]).sort((a, b) => b[1] - a[1]).map((a) => a[0]));
+    }
     for (const c of cent) {
       const ranked = palette.map((p, i) => [i, d2(c, p.lab)]).sort((a, b) => a[1] - b[1]);
       const pick = ranked.find((r) => !chosen.includes(r[0])) || ranked[0];
-      if (!chosen.includes(pick[0])) chosen.push(pick[0]);
+      if (simple) {
+        const near = ranked[0][0];
+        if (!chosen.some((i) => d2(palette[near].lab, palette[i].lab) < 196)) chosen.push(near);
+      } else if (!chosen.includes(pick[0])) chosen.push(pick[0]);
     }
     const subset = chosen.map((i) => palette[i]);
     const subRGB = subset.map((p) => hex2rgb(p.hex));
@@ -179,6 +236,23 @@
           push(1, 0, 7 / 16); push(-1, 1, 3 / 16); push(0, 1, 5 / 16); push(1, 1, 1 / 16);
         }
       }
+    } else if (simple) {
+      const tally = new Float32Array(subset.length);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        tally.fill(0);
+        let solid = 0;
+        for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
+          const i = (y * S + v) * SW + x * S + u;
+          if (empty[i]) continue;
+          solid++;
+          tally[nearest(labs[i])] += labs[i][0] < 28 ? 1.5 : 1; // lo oscuro (ojos, contornos) pesa más
+        }
+        let best = 0;
+        for (let k = 1; k < tally.length; k++) if (tally[k] > tally[best]) best = k;
+        grid[y * W + x] = solid < S * S * 0.4 ? EMPTY : best;
+      }
+      tidy(grid, W, H, subset);
+      if (grid.every((v) => v === EMPTY)) throw new Error("empty");
     } else {
       for (let i = 0; i < W * H; i++) grid[i] = empty[i] ? EMPTY : nearest(labs[i]);
     }

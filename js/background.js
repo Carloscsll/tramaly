@@ -79,12 +79,60 @@
   }
   const pushUndo = () => { bg.undo.push(Uint8Array.from(bg.mask)); if (bg.undo.length > 15) bg.undo.shift(); };
 
+  // Matiz (a, b) y luminosidad aproximados, para fondos de color con sombras
+  function lab(i) {
+    const d = bg.orig.data;
+    const f = (c) => Math.cbrt(Math.pow(c / 255, 2.2));
+    const r = f(d[i * 4]), g = f(d[i * 4 + 1]), b = f(d[i * 4 + 2]);
+    const x = 0.45 * r + 0.37 * g + 0.18 * b, y = 0.2126 * r + 0.7152 * g + 0.0722 * b, z = 0.02 * r + 0.11 * g + 0.87 * b;
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  }
+  /** Fondo de color (foto sobre cartulina o tela): se quita por tono aunque tenga sombras. */
+  function removeTinted() {
+    const { w, h } = bg;
+    // se mira un poco hacia dentro: las capturas de pantalla suelen traer un marco delgado
+    const m = Math.max(3, Math.round(Math.min(w, h) * 0.01));
+    if (w <= m * 4 || h <= m * 4) return 0;
+    const ring = [];
+    for (let x = m; x < w - m; x++) ring.push(m * w + x, (h - 1 - m) * w + x);
+    for (let y = m; y < h - m; y++) ring.push(y * w + m, y * w + w - 1 - m);
+    const median = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
+    const labs = ring.map(lab);
+    const ref = [0, 1, 2].map((c) => median(labs.map((v) => v[c])));
+    if (Math.hypot(ref[1], ref[2]) < 30) return 0; // blanco, gris o negro: no aplica
+    const hue = Math.atan2(ref[2], ref[1]);
+    const like = (v) => {
+      let d = Math.abs(Math.atan2(v[2], v[1]) - hue);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      return d < (v[0] < ref[0] - 25 ? 0.5 : 0.3) && Math.hypot(v[1], v[2]) > 9 && v[0] - ref[0] < 45; // lo más oscuro del mismo tono = sombra
+    };
+    if (labs.filter(like).length / labs.length < 0.8) return 0;
+    let removed = 0;
+    const q = [], seen = new Uint8Array(w * h);
+    const visit = (i) => { if (!seen[i]) { seen[i] = 1; if (bg.mask[i] && like(lab(i))) q.push(i); } };
+    ring.forEach(visit);
+    while (q.length) {
+      const i = q.pop(), x = i % w, y = (i / w) | 0;
+      bg.mask[i] = 0; removed++;
+      if (x > m) visit(i - 1);
+      if (x < w - 1 - m) visit(i + 1);
+      if (y > m) visit(i - w);
+      if (y < h - 1 - m) visit(i + w);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x < m || y < m || x >= w - m || y >= h - m) { bg.mask[y * w + x] = 0; removed++; }
+    }
+    return removed;
+  }
+
   /** Quita el fondo si es claramente liso. Devuelve el % quitado (0 = no se tocó). */
   function detect() {
     const info = edgeInfo(+$("tol").value);
-    if (!info || info.uniform < 0.85) return 0;
+    if (!info) return 0;
     pushUndo();
-    const pct = Math.round((flood(info.px, info.ref, +$("tol").value) / (bg.w * bg.h)) * 100);
+    // fondo de color: por tono (quita también sombras); blanco o gris: por parecido
+    const n = removeTinted() || (info.uniform < 0.85 ? 0 : flood(info.px, info.ref, +$("tol").value));
+    const pct = Math.round((n / (bg.w * bg.h)) * 100);
     if (pct < 3 || pct > 94) { bg.mask = bg.undo.pop(); return 0; }
     return pct;
   }

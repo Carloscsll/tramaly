@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Tramaly</title>
-  <link rel="stylesheet" href="css/styles.css?v=3">
+  <link rel="stylesheet" href="css/styles.css?v=9">
 </head>
 <body>
 
@@ -66,6 +66,14 @@
 
       <section>
         <h2>3 · Tamaño y colores</h2>
+        <label>Cuántas cuentas
+          <select id="size">
+            <option value="150">Mini: unas 150</option>
+            <option value="250" selected>Sencillo: unas 250</option>
+            <option value="500">Medio: unas 500</option>
+            <option value="free">A mi medida (yo elijo el ancho)</option>
+          </select></label>
+        <label class="check"><input id="simple" type="checkbox" checked> Simplificar el dibujo (colores lisos)</label>
         <label>Medida rápida
           <select id="preset">
             <option value="">Elegir…</option>
@@ -77,8 +85,8 @@
         <label>Ancho de la pieza en cm <input id="widthCm" type="number" inputmode="decimal" step="0.1" min="0.5" max="30"></label>
         <label><span>Ancho: <b id="vWidth">40</b> cuentas</span>
           <input id="width" type="range" min="6" max="150" value="40"></label>
-        <label><span>Máx. colores: <b id="vColors">8</b></span>
-          <input id="colors" type="range" min="2" max="24" value="8"></label>
+        <label><span>Máx. colores: <b id="vColors">7</b></span>
+          <input id="colors" type="range" min="2" max="24" value="7"></label>
         <label class="check"><input id="dither" type="checkbox"> Difuminado (más detalle)</label>
         <label class="check"><input id="mirror" type="checkbox"> Voltear horizontalmente (espejo)</label>
         <details>
@@ -148,6 +156,15 @@
             <div><span class="muted">Columnas × filas</span><b id="sGrid"></b></div>
             <div><span class="muted">Colores</span><b id="sColors"></b></div>
             <div><span class="muted">Técnica</span><b id="sTech"></b></div>
+          </div>
+          <div class="sizes">
+            <span class="muted small">¿Muchas cuentas? Elige cuánto simplificar:</span>
+            <div id="sizes" class="seg" role="group" aria-label="Cuántas cuentas">
+              <button type="button" class="btn small" data-size="150">Mini ~150</button>
+              <button type="button" class="btn small" data-size="250">Sencillo ~250</button>
+              <button type="button" class="btn small" data-size="500">Medio ~500</button>
+              <button type="button" class="btn small" data-size="free">A mi medida</button>
+            </div>
           </div>
           <div class="actions">
             <button id="printBtn" class="btn primary" type="button">Imprimir / PDF</button>
@@ -269,13 +286,13 @@
 
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="js/palette.js?v=3"></script>
-<script src="js/users.js?v=3"></script>
-<script src="js/auth.js?v=3"></script>
-<script src="js/pattern.js?v=3"></script>
-<script src="js/store.js?v=3"></script>
-<script src="js/colors.js?v=3"></script>
-<script src="js/background.js?v=3"></script>
-<script src="js/app.js?v=3"></script>
+<script src="js/palette.js?v=9"></script>
+<script src="js/users.js?v=9"></script>
+<script src="js/auth.js?v=9"></script>
+<script src="js/pattern.js?v=9"></script>
+<script src="js/store.js?v=9"></script>
+<script src="js/colors.js?v=9"></script>
+<script src="js/background.js?v=9"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

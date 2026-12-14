@@ -41,7 +41,7 @@
   }
 
   // ---------- Ajustes ----------
-  const SETTINGS = ["width", "colors", "bead", "start", "dither", "mirror", "brightness", "contrast", "saturation", "bgColor"];
+  const SETTINGS = ["size", "simple", "width", "colors", "bead", "start", "dither", "mirror", "brightness", "contrast", "saturation", "bgColor"];
   const OUTPUTS = { width: "vWidth", colors: "vColors", brightness: "vBr", contrast: "vCt", saturation: "vSa", zoom: "vZoom", tol: "vTol" };
   const isCheck = (id) => $(id).type === "checkbox";
   function readSettings() {
@@ -51,6 +51,7 @@
   }
   function applySettings(s) {
     if (!s) return;
+    s = Object.assign({ size: "free", simple: false }, s); // proyectos anteriores
     if (P.TECHS[s.tech]) state.tech = s.tech;
     SETTINGS.forEach((id) => {
       if (s[id] === undefined) return;
@@ -63,6 +64,8 @@
   function syncControls() {
     Object.entries(OUTPUTS).forEach(([id, out]) => ($(out).textContent = $(id).value));
     $("techs").querySelectorAll(".tech").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === state.tech));
+    $("sizes").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === $("size").value));
+    $("dither").disabled = $("simple").checked;
     if (document.activeElement !== $("widthCm")) $("widthCm").value = P.cmForWidth(+$("width").value, state.tech, $("bead").value).toFixed(1);
   }
 
@@ -77,12 +80,7 @@
     if (!Background.ready()) { notify("Primero sube una imagen.", "warn"); return false; }
     const bgValue = $("bgColor").value;
     try {
-      state.master = P.generate({
-        img: Background.source(bgValue === "none"), width: +$("width").value, tech: state.tech, bead: $("bead").value,
-        maxColors: +$("colors").value, dither: $("dither").checked, mirror: $("mirror").checked,
-        brightness: +$("brightness").value, contrast: +$("contrast").value, saturation: +$("saturation").value,
-        palette: Palette.active(), bg: bgValue,
-      });
+      state.master = build(bgValue);
     } catch (err) {
       console.error(err);
       const why = err.message === "empty" ? "No quedó nada del dibujo: se quitó toda la imagen. Usa “Restaurar todo” o “Deshacer”."
@@ -95,6 +93,31 @@
     state.edited = false; state.history = []; state.highlight = null; state.paint = 0; state.step = -1;
     refresh({ fit: true });
     return true;
+  }
+
+  /** Genera al ancho elegido, o busca el ancho que dé el número de cuentas pedido. */
+  function build(bgValue) {
+    const img = Background.source(bgValue === "none"), bead = $("bead").value;
+    const at = (width) => P.generate({
+      img, width, tech: state.tech, bead, simple: $("simple").checked,
+      maxColors: +$("colors").value, dither: $("dither").checked, mirror: $("mirror").checked,
+      brightness: +$("brightness").value, contrast: +$("contrast").value, saturation: +$("saturation").value,
+      palette: Palette.active(), bg: bgValue,
+    });
+    const target = +$("size").value;
+    if (!target) return at(+$("width").value);
+    const [cw, ch] = P.cellMM(state.tech, bead);
+    const clamp = (w) => Math.max(+$("width").min, Math.min(+$("width").max, Math.round(w)));
+    let w = clamp(Math.sqrt(target / (0.6 * (img.height / img.width) * (cw / ch)))), best = null, off = Infinity;
+    const tried = new Set();
+    while (!tried.has(w) && tried.size < 4) {
+      tried.add(w);
+      const m = at(w), n = m.grid.reduce((a, v) => a + (v !== EMPTY), 0);
+      if (Math.abs(n - target) < off) { best = m; off = Math.abs(n - target); }
+      w = clamp(w * Math.sqrt(target / n));
+    }
+    $("width").value = best.W;
+    return best;
   }
 
   /** Regenera respetando los cambios hechos a mano. */
@@ -719,10 +742,10 @@
 
   ["width", "colors", "brightness", "contrast", "saturation"].forEach((id) => {
     // con cambios a mano esperamos a que se suelte el control para preguntar una sola vez
-    $(id).addEventListener("input", () => { syncControls(); if (!state.edited) regenSoon(); });
+    $(id).addEventListener("input", () => { if (id === "width") $("size").value = "free"; syncControls(); if (!state.edited) regenSoon(); });
     $(id).addEventListener("change", () => { if (state.edited) requestRegen(); });
   });
-  ["bead", "dither", "mirror", "bgColor"].forEach((id) => $(id).addEventListener("change", () => { syncControls(); requestRegen(); }));
+  ["simple", "bead", "dither", "mirror", "bgColor"].forEach((id) => $(id).addEventListener("change", () => { syncControls(); requestRegen(); }));
   $("start").addEventListener("change", () => {
     if (state.settings) state.settings.start = $("start").value;
     state.step = -1; refresh();
@@ -731,11 +754,21 @@
     if (!(cm > 0)) return;
     const raw = P.widthForCm(cm, state.tech, $("bead").value), min = +$("width").min, max = +$("width").max;
     $("width").value = Math.max(min, Math.min(max, raw));
+    $("size").value = "free";
     if (raw < min || raw > max) notify("Con esta cuenta el ancho posible va de " + fmt(P.cmForWidth(min, state.tech, $("bead").value), 1) + " a " + fmt(P.cmForWidth(max, state.tech, $("bead").value), 1) + " cm.", "warn");
     $("widthCm").blur(); syncControls(); requestRegen();
   }
   $("widthCm").addEventListener("change", () => setWidthFromCm(parseFloat($("widthCm").value)));
   $("preset").addEventListener("change", () => { const v = parseFloat($("preset").value); $("preset").value = ""; setWidthFromCm(v); });
+  // menos cuentas = también menos colores
+  const SIZE_COLORS = { 150: 5, 250: 7, 500: 9 };
+  function chooseSize(v) {
+    $("size").value = v;
+    if (SIZE_COLORS[v]) { $("colors").value = SIZE_COLORS[v]; $("simple").checked = true; }
+    syncControls(); requestRegen();
+  }
+  $("size").addEventListener("change", () => chooseSize($("size").value));
+  $("sizes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
   $("zoom").addEventListener("input", () => setZoom(+$("zoom").value));
   $("zoomIn").addEventListener("click", () => setZoom(+$("zoom").value + 3));
   $("zoomOut").addEventListener("click", () => setZoom(+$("zoom").value - 3));
