@@ -690,6 +690,29 @@
     return c;
   };
 
+  /** Dibujo ya limpio (pocos colores lisos): la IA lo empeoraría, se usa directo. */
+  function isClean(canvas) {
+    const W = canvas.width, H = canvas.height, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.drawImage(canvas, 0, 0);
+    const d = x.getImageData(0, 0, W, H).data, bins = new Map();
+    const diff = (i, j) => Math.abs(d[i] - d[j]) + Math.abs(d[i + 1] - d[j + 1]) + Math.abs(d[i + 2] - d[j + 2]);
+    // con franjas o marcas (esquinas distintas) sí conviene que la IA lo redibuje
+    if ([W - 1, W * (H - 1), W * H - 1].some((p) => diff(0, p * 4) > 45)) return false;
+    let fg = 0, flat = 0;
+    for (let y = 0; y < H - 2; y++) for (let u = 0; u < W - 2; u++) {
+      const i = (y * W + u) * 4;
+      if (diff(i, 0) < 30) continue; // fondo
+      fg++;
+      if (diff(i, i + 8) < 18 && diff(i, i + W * 8) < 18) flat++;
+      const k = (d[i] >> 5) * 64 + (d[i + 1] >> 5) * 8 + (d[i + 2] >> 5);
+      bins.set(k, (bins.get(k) || 0) + 1);
+    }
+    const top = [...bins.values()].sort((a, b) => b - a).slice(0, 8).reduce((a, b) => a + b, 0);
+    return fg > 0 && flat / fg >= 0.52 && top / fg >= 0.75;
+  }
+
   async function loadImage(src, name, revoke, useAI) {
     const seq = ++loadSeq;
     const drop = $("drop");
@@ -701,7 +724,7 @@
     let original = null, aiError = "";
     if (useAI && aiUrl()) {
       const copy = smallCopy(img);
-      if (!P.pixelGrid(copy)) { // si ya es pixel art no hace falta pagar otro redibujo
+      if (!P.pixelGrid(copy) && !isClean(copy)) { // si ya es pixel art no hace falta pagar otro redibujo
         drop.classList.add("busy");
         const out = await askAI(copy);
         drop.classList.remove("busy");

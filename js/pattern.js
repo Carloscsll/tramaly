@@ -260,6 +260,28 @@
     }
   }
 
+  /** Si el dibujo trae contorno oscuro, lo completa en la orilla para que no salga punteado. */
+  function outline(grid, W, H, S, labs, empty, subset) {
+    let ink = 0;
+    for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
+    if (subset[ink].lab[0] > 32) return;
+    const out = (x, y) => x < 0 || y < 0 || x >= W || y >= H || grid[y * W + x] === EMPTY;
+    const edge = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (out(x, y) || !(out(x - 1, y) || out(x + 1, y) || out(x, y - 1) || out(x, y + 1))) continue;
+      let dark = 0, solid = 0;
+      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
+        const i = (y * S + v) * W * S + x * S + u;
+        if (empty[i]) continue;
+        solid++;
+        if (labs[i][0] < 35) dark++;
+      }
+      edge.push([y * W + x, solid ? dark / solid : 0]);
+    }
+    if (edge.filter((e) => e[1] >= 0.15).length < edge.length * 0.6) return; // no es un dibujo con contorno
+    edge.forEach(([cell, share]) => { if (share >= 0.08) grid[cell] = ink; });
+  }
+
   function generate(opts) {
     const { img, tech, bead, maxColors } = opts;
     const pixel = opts.rows > 0, simple = pixel || opts.simple;
@@ -444,6 +466,7 @@
         grid[y * W + x] = solid < (S - skip * 2) * (S - skip * 2) * 0.4 ? EMPTY : best;
       }
       if (!pixel) tidy(grid, W, H, subset); // en pixel art cada cuadro es intencional
+      outline(grid, W, H, S, labs, empty, subset);
       // ojos y boca: se marcan al final para que la limpieza no los borre
       let ink = 0;
       for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
