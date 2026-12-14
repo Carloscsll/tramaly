@@ -236,7 +236,7 @@
    * camino más corto (con su propio color); las motas lejanas se quitan.
    */
   function connect(grid, W, H, tech) {
-    for (let guard = 0; guard < 200; guard++) {
+    for (;;) { // cada vuelta une o quita un grupo, así que siempre termina
       const groups = pieces(grid, W, H, tech);
       if (groups.length < 2) return;
       const main = groups[0], from = new Int32Array(W * H).fill(-1), queue = main.slice();
