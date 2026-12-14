@@ -839,6 +839,32 @@
     try { await navigator.clipboard.writeText(t.value); notify("Instrucción copiada. Pégala en la IA junto con tu imagen.", "ok"); }
     catch { t.focus(); t.select(); notify("Selecciona el texto y cópialo.", "warn"); }
   });
+  // ---------- Rediseñar con IA (servidor propio; ver server/README.md) ----------
+  const aiUrl = () => (window.TRAMALY_CONFIG || {}).aiUrl || "";
+  const CODE_KEY = "tramaly.aicode";
+  $("aiGo").addEventListener("click", async () => {
+    if (!Background.ready()) { notify("Primero sube una imagen.", "warn"); return; }
+    let code = Store.pref.get(CODE_KEY, "");
+    if (!code) code = (prompt("Escribe tu código de acceso para la IA:") || "").trim();
+    if (!code) return;
+    if (!confirm("La imagen se enviará a Google Gemini para redibujarla. Cada intento tiene un costo pequeño. ¿Continuar?")) return;
+    const btn = $("aiGo"), name = $("projName").value.replace(/ \(IA\)$/, "");
+    btn.disabled = true; btn.textContent = "Dibujando… puede tardar un minuto";
+    try {
+      const res = await fetch(aiUrl(), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, image: Background.dataURL().split(",")[1] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) Store.pref.set(CODE_KEY, "");
+      if (!res.ok || !/^image\/(png|jpeg|webp)$/.test(data.mime)) throw new Error(data.error || "El servidor no respondió bien.");
+      Store.pref.set(CODE_KEY, code);
+      await loadImage("data:" + data.mime + ";base64," + data.image, name + " (IA)");
+    } catch (err) {
+      console.error(err);
+      notify(err instanceof TypeError ? "No se pudo conectar con la IA. Revisa tu internet." : err.message, "error");
+    } finally { btn.disabled = false; btn.textContent = "✨ Rediseñar con IA"; }
+  });
   $("adjReset").addEventListener("click", () => { resetAdjust(); syncControls(); requestRegen(); });
   $("size").addEventListener("change", () => chooseSize($("size").value));
   document.querySelectorAll(".sizes [data-size]").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
@@ -862,6 +888,7 @@
   async function showApp(s) {
     $("login").hidden = true; $("app").hidden = false; $("dock").hidden = false;
     $("whoName").textContent = s.name;
+    $("aiGo").hidden = !aiUrl();
     state.user = s;
     Palette.load(s.user, paletteChanged);
     fillBgColors(); loadMaterialPrefs();
