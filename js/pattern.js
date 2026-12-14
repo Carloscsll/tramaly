@@ -183,7 +183,7 @@
       }
       const w = x1 - x0 + 1, h = y1 - y0 + 1;
       // ni ruido, ni contornos largos, ni zonas grandes
-      if (blob.length < S * S * 0.12 || blob.length > S * S * 3.5 || w > S * 3.5 || h > S * 2 || blob.length < w * h * 0.4) continue;
+      if (blob.length < S * S * 0.12 || blob.length > S * S * 3.5 || w > S * 3.5 || h > S * 2 || Math.min(w, h) < S * 0.3 || blob.length < w * h * 0.4) continue;
       // tiene que resaltar: lo de alrededor mucho más claro
       let light = 0, around = 0;
       const m = Math.max(2, Math.round(S * 0.6));
@@ -278,8 +278,9 @@
       }
       edge.push([y * W + x, solid ? dark / solid : 0]);
     }
-    if (edge.filter((e) => e[1] >= 0.15).length < edge.length * 0.6) return; // no es un dibujo con contorno
-    edge.forEach(([cell, share]) => { if (share >= 0.08) grid[cell] = ink; });
+    // una línea delgada no debe tapar las franjas de color de la orilla
+    if (edge.filter((e) => e[1] >= 0.22).length < edge.length * 0.6) return;
+    edge.forEach(([cell, share]) => { if (share >= 0.15) grid[cell] = ink; });
   }
 
   function generate(opts) {
@@ -415,6 +416,25 @@
         chosen.push(palette.map((p, i) => [i, d2(mean, p.lab) + p.shine]).sort((a, b) => a[1] - b[1])[0][0]);
       }
     }
+    if (simple && !pixel) {
+      const area = new Array(palette.length).fill(0), memo = new Map();
+      let total = 0;
+      for (let k = 0; k < pool.length; k += Math.max(1, Math.floor(pool.length / 12000))) {
+        const l = labs[pool[k]], key = (l[0] >> 2) + "," + (l[1] >> 2) + "," + (l[2] >> 2);
+        let hit = memo.get(key);
+        if (hit === undefined) {
+          let bd = Infinity;
+          for (let i = 0; i < palette.length; i++) { const d = d2tone(l, palette[i].lab) + palette[i].shine; if (d < bd) { bd = d; hit = i; } }
+          memo.set(key, hit);
+        }
+        area[hit]++; total++;
+      }
+      area.map((n, i) => [i, n / total]).sort((a, b) => b[1] - a[1]).forEach(([i, share]) => {
+        const p = palette[i];
+        if (share >= 0.025 && chosen.length < 10 && Math.hypot(p.lab[1], p.lab[2]) > 40 &&
+            chosen.every((j) => d2(p.lab, palette[j].lab) > 250)) chosen.push(i);
+      });
+    }
     const features = simple && !pixel ? findFeatures(labs, empty, SW, SH, S) : [];
     if (features.length && chosen.every((i) => palette[i].lab[0] > 32)) {
       chosen.push(palette.map((p, i) => [i, p.lab[0] + p.shine]).sort((a, b) => a[1] - b[1])[0][0]);
@@ -449,6 +469,9 @@
       }
     } else if (simple) {
       const tally = new Float32Array(subset.length);
+      let yellow = 0, filled = 0;
+      for (let i = 0; i < N; i++) if (!empty[i]) { filled++; if (labs[i][0] > 70 && labs[i][2] > 48) yellow++; }
+      const trim = yellow < filled * 0.08 ? 2.8 : 1;
       const skip = pixel ? Math.floor(S / 4) : 0; // en pixel art manda el centro del cuadro
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         tally.fill(0);
@@ -459,7 +482,7 @@
           solid++;
           // ojos, contornos y filos de color vivo pesan más para que no se pierdan
           const L = labs[i];
-          tally[nearest(L)] += pixel ? 1 : L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? 2.8 : 1; // filos amarillos o dorados
+          tally[nearest(L)] += pixel ? 1 : L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? trim : 1; // filos amarillos o dorados
         }
         let best = 0;
         for (let k = 1; k < tally.length; k++) if (tally[k] > tally[best]) best = k;
