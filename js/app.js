@@ -66,7 +66,7 @@
   function syncControls() {
     Object.entries(OUTPUTS).forEach(([id, out]) => ($(out).textContent = $(id).value));
     $("techs").querySelectorAll(".tech").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === state.tech));
-    $("sizes").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === $("size").value));
+    document.querySelectorAll(".sizes [data-size]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === $("size").value));
     $("dither").disabled = $("simple").checked;
     $("adjNote").hidden = ADJUST.every((id) => +$(id).value === 0);
     if (document.activeElement !== $("widthCm")) $("widthCm").value = P.cmForWidth(+$("width").value, state.tech, $("bead").value).toFixed(1);
@@ -84,6 +84,7 @@
     const bgValue = $("bgColor").value;
     try {
       state.master = build(bgValue);
+      if ($("size").value !== "free") $("width").value = state.master.W;
     } catch (err) {
       console.error(err);
       const why = err.message === "empty" ? "No quedó nada del dibujo: se quitó toda la imagen. Usa “Restaurar todo” o “Deshacer”."
@@ -99,20 +100,19 @@
   }
 
   /** Genera al ancho elegido, o busca el ancho que dé el número de cuentas pedido. */
-  function build(bgValue) {
+  function build(bgValue, size = $("size").value, colors = +$("colors").value) {
     const img = Background.source(bgValue === "none"), bead = $("bead").value;
     const at = (width, rows) => P.generate({
       img, width, rows, tech: state.tech, bead, simple: $("simple").checked,
-      maxColors: +$("colors").value, dither: $("dither").checked, mirror: $("mirror").checked,
+      maxColors: colors, dither: $("dither").checked, mirror: $("mirror").checked,
       brightness: +$("brightness").value, contrast: +$("contrast").value, saturation: +$("saturation").value,
       palette: Palette.active(), bg: bgValue,
     });
-    if ($("size").value === "pixel") {
+    if (size === "pixel") {
       const g = P.pixelGrid(img);
-      if (g) { $("width").value = g.cols; return at(g.cols, g.rows); }
-      $("size").value = "free";
+      if (g) return at(g.cols, g.rows);
     }
-    const target = +$("size").value;
+    const target = +size;
     if (!target) return at(+$("width").value);
     const [cw, ch] = P.cellMM(state.tech, bead);
     const clamp = (w) => Math.max(+$("width").min, Math.min(+$("width").max, Math.round(w)));
@@ -124,8 +124,44 @@
       if (Math.abs(n - target) < off) { best = m; off = Math.abs(n - target); }
       w = clamp(w * Math.sqrt(target / n));
     }
-    $("width").value = best.W;
     return best;
+  }
+
+  // ---------- Vista previa de cada tamaño ----------
+  let previewKey = "", previewTimer;
+  function miniature(canvas, m) {
+    const p = P.finalize(m, true), [cw, ch] = p.cellMM, k = 3;
+    const off = P.TECHS[p.tech].offset, w = cw * k, h = ch * k;
+    canvas.width = Math.ceil(p.W * w + (off === "rows" ? w / 2 : 0));
+    canvas.height = Math.ceil(p.H * h + (off === "cols" ? h / 2 : 0));
+    const ctx = canvas.getContext("2d");
+    for (let y = 0; y < p.H; y++) for (let x = 0; x < p.W; x++) {
+      const v = p.grid[y * p.W + x];
+      if (v === EMPTY) continue;
+      ctx.fillStyle = p.colors[v].hex;
+      ctx.fillRect(x * w + (off === "rows" && y % 2 ? w / 2 : 0), y * h + (off === "cols" && x % 2 ? h / 2 : 0), w - 0.4, h - 0.4);
+    }
+    return p.beadCount;
+  }
+  function previewSoon() {
+    clearTimeout(previewTimer);
+    const buttons = [...$("sizes").querySelectorAll("button[data-size]")].filter((b) => SIZE_COLORS[b.dataset.size] && b.dataset.size !== "pixel");
+    if (!Background.ready()) { buttons.forEach((b) => (b.querySelector("canvas").hidden = true)); previewKey = ""; return; }
+    const bgValue = $("bgColor").value;
+    const key = JSON.stringify([state.projectId, state.tech, $("bead").value, $("simple").checked, $("mirror").checked, $("brightness").value, $("contrast").value,
+      $("saturation").value, bgValue, Background.mask().reduce((n, v) => n + (v ? 1 : 0), 0), Palette.active().map((c) => c.id + c.hex).join()]);
+    if (key === previewKey) return;
+    const next = (i) => {
+      const b = buttons[i];
+      if (!b) { previewKey = key; return; }
+      try {
+        const n = miniature(b.querySelector("canvas"), build(bgValue, b.dataset.size, SIZE_COLORS[b.dataset.size]));
+        b.querySelector("canvas").hidden = false;
+        b.querySelector("small").textContent = fmt(n) + " cuentas";
+      } catch (err) { console.error(err); b.querySelector("canvas").hidden = true; }
+      previewTimer = setTimeout(() => next(i + 1), 20); // sin trabar la pantalla
+    };
+    previewTimer = setTimeout(() => next(0), 250);
   }
 
   /** Regenera respetando los cambios hechos a mano. */
@@ -154,7 +190,7 @@
     $("empty").hidden = true; $("result").hidden = false;
     syncControls();
     if (opts.fit) fitZoom();
-    renderSummary(); renderMaterials(); renderTools(); renderSteps(); redraw();
+    renderSummary(); renderMaterials(); renderTools(); renderSteps(); redraw(); previewSoon();
     saveSoon();
   }
 
@@ -805,7 +841,7 @@
   });
   $("adjReset").addEventListener("click", () => { resetAdjust(); syncControls(); requestRegen(); });
   $("size").addEventListener("change", () => chooseSize($("size").value));
-  $("sizes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
+  document.querySelectorAll(".sizes [data-size]").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
   $("zoom").addEventListener("input", () => userZoom(+$("zoom").value));
   $("zoomIn").addEventListener("click", () => userZoom(+$("zoom").value + 3));
   $("zoomOut").addEventListener("click", () => userZoom(+$("zoom").value - 3));

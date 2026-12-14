@@ -48,7 +48,11 @@
   }
   // como d2, pero evita que un tono suave (piel, rosa claro) se vuelva blanco o gris
   function d2tone(src, pal) {
-    const lost = Math.max(0, Math.hypot(src[1], src[2]) - Math.hypot(pal[1], pal[2]));
+    if (src[0] < 25) { // en lo muy oscuro importa que siga oscuro, no el matiz
+      const l = src[0] - pal[0], a = src[1] - pal[1], b = src[2] - pal[2];
+      return 3 * l * l + 0.35 * (a * a + b * b);
+    }
+    const lost = Math.max(0, Math.hypot(src[1], src[2]) - Math.hypot(pal[1], pal[2]) - 7);
     return d2(src, pal) + lost * lost * 1.5;
   }
   function textColorFor(hex) {
@@ -99,7 +103,9 @@
         const v = grid[g[0]], tally = new Map();
         for (const i of g) for (const n of around(i)) if (grid[n] !== EMPTY && grid[n] !== v) tally.set(grid[n], (tally.get(grid[n]) || 0) + 1);
         const best = [...tally].sort((a, b) => b[1] - a[1])[0];
-        if (best && d2(cols[v].lab, cols[best[0]].lab) < 1600) for (const i of g) grid[i] = best[0];
+        // sueltas: solo se respetan las muy oscuras o muy claras (ojos y brillos)
+        const L = cols[v].lab[0];
+        if (best && ((L > 25 && L < 92) || d2(cols[v].lab, cols[best[0]].lab) < 1600)) for (const i of g) grid[i] = best[0];
       }
     }
     const pieces = groups(() => true);
@@ -205,7 +211,7 @@
       px[i * 3 + 2] = Math.min(255, Math.max(0, b));
     }
 
-    const palette = opts.palette.map((p) => Object.assign({ lab: rgb2lab(...hex2rgb(p.hex)) }, p));
+    const palette = opts.palette.map((p) => Object.assign({ lab: rgb2lab(...hex2rgb(p.hex)), shine: /met[aá]lic/i.test(p.name) ? 120 : 0 }, p));
 
     // k-means en Lab sobre una muestra de píxeles
     const labs = new Array(N);
@@ -251,7 +257,7 @@
       cent.splice(0, cent.length, ...cent.map((c, i) => [c, n[i]]).sort((a, b) => b[1] - a[1]).map((a) => a[0]));
     }
     for (const c of cent) {
-      const ranked = palette.map((p, i) => [i, (simple ? d2tone : d2)(c, p.lab)]).sort((a, b) => a[1] - b[1]);
+      const ranked = palette.map((p, i) => [i, simple ? d2tone(c, p.lab) + p.shine : d2(c, p.lab)]).sort((a, b) => a[1] - b[1]);
       const pick = ranked.find((r) => !chosen.includes(r[0])) || ranked[0];
       if (simple) {
         const near = ranked[0][0];
@@ -271,7 +277,7 @@
         let hit = memo.get(key);
         if (hit === undefined) {
           let bi = 0, bd = Infinity;
-          for (let i = 0; i < palette.length; i++) { const d = d2tone(l, palette[i].lab); if (d < bd) { bd = d; bi = i; } }
+          for (let i = 0; i < palette.length; i++) { const d = d2tone(l, palette[i].lab) + palette[i].shine; if (d < bd) { bd = d; bi = i; } }
           hit = chosen.every((i) => d2(palette[bi].lab, palette[i].lab) > 500) && bd < 250 ? bi : -1;
           memo.set(key, hit);
         }
@@ -281,6 +287,12 @@
       [...share].sort((a, b) => b[1] - a[1]).forEach(([i, n]) => {
         if (n / total >= (pixel ? 0.0008 : 0.006) && chosen.length < maxColors && chosen.every((j) => d2(palette[i].lab, palette[j].lab) > 500)) chosen.push(i);
       });
+      // ojos y contornos necesitan un tono realmente oscuro
+      const darks = idx.filter((i) => labs[i][0] < 18);
+      if (darks.length > idx.length * 0.012 && chosen.every((i) => palette[i].lab[0] > 18)) {
+        const mean = [0, 1, 2].map((c) => darks.reduce((n, i) => n + labs[i][c], 0) / darks.length);
+        chosen.push(palette.map((p, i) => [i, d2(mean, p.lab) + p.shine]).sort((a, b) => a[1] - b[1])[0][0]);
+      }
     }
     const subset = chosen.map((i) => palette[i]);
     const subRGB = subset.map((p) => hex2rgb(p.hex));

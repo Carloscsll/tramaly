@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>Tramaly</title>
-  <link rel="stylesheet" href="css/styles.css?v=15">
+  <link rel="stylesheet" href="css/styles.css?v=19">
 </head>
 <body>
 
@@ -160,12 +160,14 @@
             <div><span class="muted">Técnica</span><b id="sTech"></b></div>
           </div>
           <div class="sizes">
-            <span class="muted small">Más cuentas = se parece más. Menos = más rápido de tejer:</span>
-            <div id="sizes" class="seg" role="group" aria-label="Cuántas cuentas">
-              <button type="button" class="btn small" data-size="150">Mini ~150</button>
-              <button type="button" class="btn small" data-size="250">Sencillo ~250</button>
-              <button type="button" class="btn small" data-size="500">Medio ~500</button>
-              <button type="button" class="btn small" data-size="900">Detallado ~900</button>
+            <span class="muted small">Elige viendo cómo queda. Más cuentas = se parece más:</span>
+            <div id="sizes" class="size-cards" role="group" aria-label="Cuántas cuentas">
+              <button type="button" class="btn size-card" data-size="150"><canvas hidden></canvas><b>Mini</b><small>unas 150</small></button>
+              <button type="button" class="btn size-card" data-size="250"><canvas hidden></canvas><b>Sencillo</b><small>unas 250</small></button>
+              <button type="button" class="btn size-card" data-size="500"><canvas hidden></canvas><b>Medio</b><small>unas 500</small></button>
+              <button type="button" class="btn size-card" data-size="900"><canvas hidden></canvas><b>Detallado</b><small>unas 900</small></button>
+            </div>
+            <div id="sizesMore" class="row2">
               <button type="button" class="btn small" data-size="free">A mi medida</button>
               <button type="button" class="btn small" data-size="pixel">Pixel art</button>
             </div>
@@ -303,13 +305,13 @@
 
 <div id="printArea" aria-hidden="true"></div>
 
-<script src="js/palette.js?v=15"></script>
-<script src="js/users.js?v=15"></script>
-<script src="js/auth.js?v=15"></script>
-<script src="js/pattern.js?v=15"></script>
-<script src="js/store.js?v=15"></script>
-<script src="js/colors.js?v=15"></script>
-<script src="js/background.js?v=15"></script>
-<script src="js/app.js?v=15"></script>
+<script src="js/palette.js?v=19"></script>
+<script src="js/users.js?v=19"></script>
+<script src="js/auth.js?v=19"></script>
+<script src="js/pattern.js?v=19"></script>
+<script src="js/store.js?v=19"></script>
+<script src="js/colors.js?v=19"></script>
+<script src="js/background.js?v=19"></script>
+<script src="js/app.js?v=19"></script>
 </body>
 </html>
