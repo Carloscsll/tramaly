@@ -101,12 +101,17 @@
   /** Genera al ancho elegido, o busca el ancho que dé el número de cuentas pedido. */
   function build(bgValue) {
     const img = Background.source(bgValue === "none"), bead = $("bead").value;
-    const at = (width) => P.generate({
-      img, width, tech: state.tech, bead, simple: $("simple").checked,
+    const at = (width, rows) => P.generate({
+      img, width, rows, tech: state.tech, bead, simple: $("simple").checked,
       maxColors: +$("colors").value, dither: $("dither").checked, mirror: $("mirror").checked,
       brightness: +$("brightness").value, contrast: +$("contrast").value, saturation: +$("saturation").value,
       palette: Palette.active(), bg: bgValue,
     });
+    if ($("size").value === "pixel") {
+      const g = P.pixelGrid(img);
+      if (g) { $("width").value = g.cols; return at(g.cols, g.rows); }
+      $("size").value = "free";
+    }
     const target = +$("size").value;
     if (!target) return at(+$("width").value);
     const [cw, ch] = P.cellMM(state.tech, bead);
@@ -622,15 +627,23 @@
     if (SIZE_COLORS[$("size").value]) $("colors").value = SIZE_COLORS[$("size").value];
     syncControls();
     const removed = $("autoBg").checked && $("bgColor").value === "none" ? Background.detect() : 0;
+    const grid = P.pixelGrid(Background.source($("bgColor").value === "none"));
+    if (grid || $("size").value === "pixel") {
+      $("size").value = grid ? "pixel" : "250";
+      $("colors").value = SIZE_COLORS[$("size").value];
+      if (grid) $("simple").checked = true;
+      syncControls();
+    }
     Object.assign(state, { projectId: newProjectId(), master: null, step: -1, editing: false, showStep: true });
     $("projName").value = name.replace(/\.[a-z0-9]+$/i, "").slice(0, 60);
     if (!regen()) return;
     Store.put("images", { id: state.projectId, data: Background.dataURL() }).catch(() => {});
-    if (removed) notify("Quité el fondo liso: solo se cuentan las cuentas del dibujo.", "ok", { action: { label: "Dejar el fondo", fn: () => { Background.undo(); } } });
+    if (grid) notify("Reconocí un pixel art de " + grid.cols + " × " + grid.rows + " cuadros: uso una cuenta por cuadro.", "ok");
+    else if (removed) notify("Quité el fondo liso: solo se cuentan las cuentas del dibujo.", "ok", { action: { label: "Dejar el fondo", fn: () => { Background.undo(); } } });
     else if (img.naturalWidth < +$("width").value * 4) notify("La imagen es pequeña (" + img.naturalWidth + "×" + img.naturalHeight + " px) y puede verse borrosa. Mejor una más grande.", "warn");
     else if (state.pat.emptyCount === 0 && $("bgColor").value === "none") notify("No detecté un fondo liso, así que cuento toda la imagen. Si hay fondo, usa “Quitar fondo” o “No usar” en su color.", "warn");
     else notify("Imagen cargada.", "ok");
-    if (+$("size").value && +$("size").value < 500 && state.pat.colors.length >= 6)
+    if (!grid && +$("size").value && +$("size").value < 500 && state.pat.colors.length >= 6)
       notify("Este dibujo tiene muchos detalles: con pocas cuentas no se parecerá tanto.", "warn", { action: { label: "Ver con ~900", fn: () => chooseSize("900") } });
     if (narrow()) setTimeout(() => goTo($("result")), 150);
   }
@@ -774,12 +787,22 @@
   $("widthCm").addEventListener("change", () => setWidthFromCm(parseFloat($("widthCm").value)));
   $("preset").addEventListener("change", () => { const v = parseFloat($("preset").value); $("preset").value = ""; setWidthFromCm(v); });
   // menos cuentas = también menos colores
-  const SIZE_COLORS = { 150: 6, 250: 8, 500: 10, 900: 12 };
+  const SIZE_COLORS = { 150: 6, 250: 8, 500: 10, 900: 12, pixel: 16 };
   function chooseSize(v) {
+    if (v === "pixel" && Background.ready() && !P.pixelGrid(Background.source($("bgColor").value === "none"))) {
+      applySettings(state.settings);
+      notify("Esta imagen no es pixel art de cuadros parejos. Usa la instrucción para IA y sube el dibujo que te dé.", "warn");
+      return;
+    }
     $("size").value = v;
     if (SIZE_COLORS[v]) { $("colors").value = SIZE_COLORS[v]; $("simple").checked = true; }
     syncControls(); requestRegen();
   }
+  $("aiCopy").addEventListener("click", async () => {
+    const t = $("aiPrompt");
+    try { await navigator.clipboard.writeText(t.value); notify("Instrucción copiada. Pégala en la IA junto con tu imagen.", "ok"); }
+    catch { t.focus(); t.select(); notify("Selecciona el texto y cópialo.", "warn"); }
+  });
   $("adjReset").addEventListener("click", () => { resetAdjust(); syncControls(); requestRegen(); });
   $("size").addEventListener("change", () => chooseSize($("size").value));
   $("sizes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));

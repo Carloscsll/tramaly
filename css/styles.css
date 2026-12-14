@@ -249,3 +249,9 @@ input[type=text], input[type=password], input:not([type]), select { font-size: 1
 .sizes { margin: 12px 0; display: grid; gap: 6px; }
 .sizes .seg { display: flex; flex-wrap: wrap; gap: 6px; }
 .sizes .seg .btn, .sizes .seg .btn:first-child, .sizes .seg .btn:last-child { border-radius: 10px; margin: 0; }
+
+/* ayuda para rediseñar con una IA externa */
+.ai-help { margin: 10px 0; }
+.ai-help summary { cursor: pointer; font-weight: 600; }
+.ai-help li { margin: 8px 0; }
+.ai-help textarea { display: block; width: 100%; margin: 6px 0; font: inherit; font-size: 16px; }

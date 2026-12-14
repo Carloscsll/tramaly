@@ -107,17 +107,62 @@
   }
 
   /**
+   * Reconoce un dibujo "pixel art" (cuadros grandes, parejos) y devuelve su tamaño
+   * en cuadros, o null. Busca cada cuántos píxeles se repiten los cambios de color.
+   */
+  function pixelGrid(img) {
+    const w = img.width, h = img.height;
+    const data = img.getContext("2d").getImageData(0, 0, w, h).data;
+    const ex = new Float64Array(w), ey = new Float64Array(h);
+    const diff = (i, j) => Math.abs(data[i] - data[j]) + Math.abs(data[i + 1] - data[j + 1]) + Math.abs(data[i + 2] - data[j + 2]) + Math.abs(data[i + 3] - data[j + 3]);
+    for (let y = 1; y < h; y++) for (let x = 1; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const a = diff(i, i - 4), b = diff(i, i - w * 4);
+      if (a > 40) ex[x] += a;
+      if (b > 40) ey[y] += b;
+    }
+    const total = (e) => e.reduce((n, v) => n + v, 0);
+    const sx = total(ex), sy = total(ey);
+    if (!sx || !sy) return null;
+    const match = (e, sum, p) => {
+      let re = 0, im = 0;
+      for (let i = 0; i < e.length; i++) if (e[i]) { const t = (2 * Math.PI * i) / p; re += e[i] * Math.cos(t); im += e[i] * Math.sin(t); }
+      return Math.hypot(re, im) / sum;
+    };
+    const lo = Math.max(5, Math.max(w, h) / 150), hi = Math.min(w, h) / 8;
+    const scores = [];
+    for (let p = lo; p <= hi; p *= 1.002) {
+      const a = match(ex, sx, p), b = match(ey, sy, p);
+      scores.push([p, Math.min(a, b)]); // debe cumplirse a lo ancho y a lo alto
+    }
+    const best = Math.max(...scores.map((s) => s[1]), 0);
+    if (best < 0.55) return null;
+    let p = 0;
+    for (let i = 1; i < scores.length - 1; i++) {
+      const s = scores[i][1];
+      if (s >= best * 0.75 && s >= scores[i - 1][1] && s >= scores[i + 1][1]) p = scores[i][0];
+    }
+    if (!p) return null;
+    const cols = Math.round(w / p), rows = Math.round(h / p);
+    // pocas líneas de cambio = formas geométricas (una bandera), no una cuadrícula
+    const lines = (e, sum) => { let n = 0; for (let i = 1; i < e.length; i++) if (e[i] > sum * 0.004 && e[i - 1] <= sum * 0.004) n++; return n; };
+    if (cols < 8 || cols > 120 || rows < 8 || rows > 200 || lines(ex, sx) < 7 || lines(ey, sy) < 7) return null;
+    return { cols, rows };
+  }
+
+  /**
    * Genera la plantilla maestra (sin recortar).
    * opts: {img, width, tech, bead, maxColors, dither, mirror, brightness,
-   *        contrast, saturation, palette:[{id,code,name,hex}], bg:"none"|"#rrggbb", simple}
+   *        contrast, saturation, palette:[{id,code,name,hex}], bg:"none"|"#rrggbb", simple, rows (pixel art)}
    */
   function generate(opts) {
-    const { img, tech, bead, maxColors, simple } = opts;
+    const { img, tech, bead, maxColors } = opts;
+    const pixel = opts.rows > 0, simple = pixel || opts.simple;
     const dither = opts.dither && !simple;
     const W = Math.max(4, Math.min(150, Math.round(opts.width)));
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const [cw, ch] = cellMM(tech, bead);
-    const H = Math.max(2, Math.round(W * (ih / iw) * (cw / ch)));
+    const H = pixel ? opts.rows : Math.max(2, Math.round(W * (ih / iw) * (cw / ch)));
     if (H > 400) throw new Error("tall");
 
     // en modo sencillo cada cuenta se decide por el color que más se repite en su zona
@@ -234,7 +279,7 @@
         if (hit >= 0) share.set(hit, (share.get(hit) || 0) + 1);
       }
       [...share].sort((a, b) => b[1] - a[1]).forEach(([i, n]) => {
-        if (n / total >= 0.006 && chosen.length < maxColors && chosen.every((j) => d2(palette[i].lab, palette[j].lab) > 500)) chosen.push(i);
+        if (n / total >= (pixel ? 0.0008 : 0.006) && chosen.length < maxColors && chosen.every((j) => d2(palette[i].lab, palette[j].lab) > 500)) chosen.push(i);
       });
     }
     const subset = chosen.map((i) => palette[i]);
@@ -267,22 +312,23 @@
       }
     } else if (simple) {
       const tally = new Float32Array(subset.length);
+      const skip = pixel ? Math.floor(S / 4) : 0; // en pixel art manda el centro del cuadro
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         tally.fill(0);
         let solid = 0;
-        for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
+        for (let v = skip; v < S - skip; v++) for (let u = skip; u < S - skip; u++) {
           const i = (y * S + v) * SW + x * S + u;
           if (empty[i]) continue;
           solid++;
           // ojos, contornos y filos de color vivo pesan más para que no se pierdan
           const L = labs[i];
-          tally[nearest(L)] += L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? 2.8 : 1; // filos amarillos o dorados
+          tally[nearest(L)] += pixel ? 1 : L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? 2.8 : 1; // filos amarillos o dorados
         }
         let best = 0;
         for (let k = 1; k < tally.length; k++) if (tally[k] > tally[best]) best = k;
-        grid[y * W + x] = solid < S * S * 0.4 ? EMPTY : best;
+        grid[y * W + x] = solid < (S - skip * 2) * (S - skip * 2) * 0.4 ? EMPTY : best;
       }
-      tidy(grid, W, H, subset);
+      if (!pixel) tidy(grid, W, H, subset); // en pixel art cada cuadro es intencional
       if (grid.every((v) => v === EMPTY)) throw new Error("empty");
     } else {
       for (let i = 0; i < W * H; i++) grid[i] = empty[i] ? EMPTY : nearest(labs[i]);
@@ -524,5 +570,5 @@
     }
   }
 
-  window.Pattern = { EMPTY, BEADS, TECHS, SYMBOLS, cellMM, widthForCm, cmForWidth, generate, finalize, materials, buildSteps, draw, layout, hit, nextSymbol, hex2rgb, textColorFor };
+  window.Pattern = { EMPTY, BEADS, TECHS, SYMBOLS, cellMM, widthForCm, cmForWidth, pixelGrid, generate, finalize, materials, buildSteps, draw, layout, hit, nextSymbol, hex2rgb, textColorFor };
 })();
