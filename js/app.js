@@ -5,7 +5,7 @@
   const EMPTY = P.EMPTY;
 
   const state = {
-    user: null, tech: "loom",
+    user: null, tech: "brickv",
     master: null, pat: null, steps: [],
     step: -1, showStep: true, highlight: null, // highlight = índice de color en la maestra
     editing: false, tool: "paint", paint: 0, history: [], edited: false,
@@ -413,6 +413,9 @@
       case "square":
         return first ? "Ensarta todas estas cuentas en el hilo, en el orden de abajo. Esta fila es la base."
           : "Ensarta estas cuentas. Luego únelas a la fila anterior: pasa la aguja por la cuenta de la fila anterior y otra vez por la cuenta nueva, una por una.";
+      case "brickv":
+        return first ? "Ensarta todas estas cuentas en el hilo, en el orden de abajo. Es la columna base (escalera); teje la pieza de lado."
+          : "Agrega las cuentas de una en una: toma una cuenta, pasa la aguja por el hilo que une dos cuentas de la columna anterior y vuelve a pasar por la cuenta nueva para fijarla.";
       case "brick":
         return first ? "Ensarta todas estas cuentas en el hilo, en el orden de abajo. Es la fila base (escalera)."
           : "Agrega las cuentas de una en una: toma una cuenta, pasa la aguja por el hilo que une dos cuentas de la fila anterior y vuelve a pasar por la cuenta nueva para fijarla.";
@@ -816,7 +819,7 @@
 
   // ---------- Exportar ----------
   const footer = () => "Licencia personal: " + state.user.name + " · " + new Date().toLocaleDateString("es-MX");
-  const exportView = (extra) => view(Object.assign({ step: null, highlight: null, symbols: true, showEmpty: false, dpr: 1 }, extra));
+  const exportView = (extra) => view(Object.assign({ step: null, highlight: null, showEmpty: false, dpr: 1 }, extra));
   function croppedPattern() { return P.finalize(state.master, true); }
   /** Ejecuta una exportación sobre la plantilla recortada, aunque se esté editando. */
   function withCropped(fn) {

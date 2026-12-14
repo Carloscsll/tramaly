@@ -11,6 +11,7 @@
   };
 
   const TECHS = {
+    brickv: { label: "Brick girado", desc: "Como tu guía: columnas desfasadas.", offset: "cols", startDefault: "top" },
     loom: { label: "Telar", desc: "Filas rectas, todas en el mismo sentido.", offset: null, startDefault: "bottom" },
     square: { label: "Punto cuadrado", desc: "Cuadrícula recta, filas de ida y vuelta.", offset: null, startDefault: "top" },
     brick: { label: "Brick stitch", desc: "Filas desfasadas media cuenta.", offset: "rows", startDefault: "top" },
@@ -22,7 +23,7 @@
   // Tamaño de la celda (ancho, alto) en mm según técnica y cuenta
   function cellMM(tech, bead) {
     const b = BEADS[bead];
-    return tech === "brick" ? [b.l, b.d] : [b.d, b.l];
+    return tech === "brick" || tech === "brickv" ? [b.l, b.d] : [b.d, b.l];
   }
   const widthForCm = (cm, tech, bead) => Math.round((cm * 10) / cellMM(tech, bead)[0]);
   const cmForWidth = (w, tech, bead) => (w * cellMM(tech, bead)[0]) / 10;
@@ -646,6 +647,16 @@
           seq: yy.map((y) => at(x, y)), cells: yy.map((y) => [x, y]),
         });
       }
+    } else if (tech === "brickv") { // brick tejido de lado: se avanza columna por columna
+      for (let x = 0; x < W; x++) {
+        const down = (x % 2 === 0) !== (start === "bottom");
+        const yy = [...Array(H).keys()];
+        if (!down) yy.reverse();
+        steps.push({
+          title: "Columna " + (x + 1), dir: down ? T2B : B2T, arrow: down ? "↓" : "↑",
+          seq: yy.map((y) => at(x, y)), cells: yy.map((y) => [x, y]),
+        });
+      }
     } else {
       ys.forEach((y, n) => {
         const ltr = tech === "loom" ? true : n % 2 === 0;
@@ -728,6 +739,7 @@
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.font = "600 " + fs + "px system-ui, sans-serif";
     const { x0, y0, w, h } = L.r;
+    if (view.grid) { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, L.width, L.height); }
 
     for (let y = y0; y < y0 + h; y++) {
       for (let x = x0; x < x0 + w; x++) {
@@ -736,10 +748,10 @@
         const [bx, by] = beadPos(L, x, y);
         if (ci === EMPTY) {
           if (view.grid) { // como en las guías impresas: cada posición se ve
-            ctx.globalAlpha = 1; ctx.fillStyle = "#fff";
-            rr(ctx, bx + gap, by + gap, L.cw - gap * 2, L.ch - gap * 2, radius);
-            ctx.fill();
-            ctx.strokeStyle = "#a9c0cc"; ctx.lineWidth = 1; ctx.stroke();
+            const lw = Math.max(0.8, L.cw * 0.11);
+            ctx.globalAlpha = 1; ctx.fillStyle = "#fdfefe"; ctx.strokeStyle = "#85a5b3"; ctx.lineWidth = lw;
+            ctx.fillRect(bx, by, L.cw, L.ch);
+            ctx.strokeRect(bx + lw / 2, by + lw / 2, L.cw - lw, L.ch - lw);
           }
           if (view.showEmpty) { // al editar: un punto marca la posición vacía (no es una cuenta)
             ctx.globalAlpha = 1; ctx.fillStyle = "#cfc4b2";
@@ -758,9 +770,11 @@
         // contorno para que los colores claros se distingan del fondo
         const pale = col.text === "#111";
         ctx.strokeStyle = pale ? "rgba(0,0,0,.45)" : "rgba(0,0,0,.22)"; ctx.lineWidth = pale ? 1 : 0.7; ctx.stroke();
-        if (view.grid && view.cell >= 9) { // brillo, para que se vea como cuenta
-          ctx.fillStyle = "rgba(255,255,255,.22)";
-          ctx.fillRect(bx + gap + radius / 2, by + gap + L.ch * 0.12, L.cw - gap * 2 - radius, L.ch * 0.16);
+        if (view.grid) { // brillo y sombra, para que se vea como cuenta
+          const g = ctx.createLinearGradient(0, by, 0, by + L.ch);
+          g.addColorStop(0, "rgba(0,0,0,.12)"); g.addColorStop(0.28, "rgba(255,255,255,.38)");
+          g.addColorStop(0.55, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(0,0,0,.32)");
+          ctx.fillStyle = g; ctx.fill();
         }
         if (view.symbols && view.cell >= 9) {
           ctx.fillStyle = col.text;
@@ -773,13 +787,12 @@
     ctx.fillStyle = "#8a7f72";
     ctx.font = "500 10px system-ui, sans-serif";
     const every = view.cell < 14 ? 10 : 5;
-    const everyRow = view.grid && view.cell >= 14 ? 1 : every; // para no perder la fila al tejer
-    for (let x = Math.max(0, x0); x < Math.min(pat.W, x0 + w); x++) {
+    for (let x = Math.max(0, x0); !view.grid && x < Math.min(pat.W, x0 + w); x++) {
       if ((x + 1) % every === 0 || x === Math.max(0, x0)) ctx.fillText(String(x + 1), MARGIN + (x - x0) * L.cw + L.cw / 2, MARGIN / 2);
     }
-    for (let y = Math.max(0, y0); y < Math.min(pat.H, y0 + h); y++) {
+    for (let y = Math.max(0, y0); !view.grid && y < Math.min(pat.H, y0 + h); y++) {
       const n = view.start === "bottom" ? pat.H - y : y + 1;
-      if (n % everyRow === 0 || y === Math.max(0, y0)) ctx.fillText(String(n), MARGIN / 2, MARGIN + (y - y0) * L.ch + L.ch / 2);
+      if (n % every === 0 || y === Math.max(0, y0)) ctx.fillText(String(n), MARGIN / 2, MARGIN + (y - y0) * L.ch + L.ch / 2);
     }
     if (view.footer) {
       ctx.fillStyle = "#a49a8c";
