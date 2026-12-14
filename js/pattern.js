@@ -46,6 +46,11 @@
     const l = a[0] - b[0], x = a[1] - b[1], y = a[2] - b[2];
     return l * l + x * x + y * y;
   }
+  // como d2, pero evita que un tono suave (piel, rosa claro) se vuelva blanco o gris
+  function d2tone(src, pal) {
+    const lost = Math.max(0, Math.hypot(src[1], src[2]) - Math.hypot(pal[1], pal[2]));
+    return d2(src, pal) + lost * lost * 1.5;
+  }
   function textColorFor(hex) {
     const [r, g, b] = hex2rgb(hex);
     return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#111" : "#fff";
@@ -201,18 +206,42 @@
       cent.splice(0, cent.length, ...cent.map((c, i) => [c, n[i]]).sort((a, b) => b[1] - a[1]).map((a) => a[0]));
     }
     for (const c of cent) {
-      const ranked = palette.map((p, i) => [i, d2(c, p.lab)]).sort((a, b) => a[1] - b[1]);
+      const ranked = palette.map((p, i) => [i, (simple ? d2tone : d2)(c, p.lab)]).sort((a, b) => a[1] - b[1]);
       const pick = ranked.find((r) => !chosen.includes(r[0])) || ranked[0];
       if (simple) {
         const near = ranked[0][0];
         if (!chosen.some((i) => d2(palette[near].lab, palette[i].lab) < 196)) chosen.push(near);
       } else if (!chosen.includes(pick[0])) chosen.push(pick[0]);
     }
+    if (simple) {
+      // rescatar colores de detalle (filos, ojos) que casi no aparecen en zonas lisas
+      const share = new Map(), memo = new Map();
+      const step = Math.max(1, Math.floor(idx.length / 12000));
+      let total = 0;
+      for (let k = 0; k < idx.length; k += step) {
+        const i0 = idx[k], far = S;
+        // las orillas mezclan el color con el fondo: no cuentan como detalle
+        if (empty[i0 - far] || empty[i0 + far] || empty[i0 - far * SW] || empty[i0 + far * SW]) continue;
+        const l = labs[i0], key = (l[0] >> 2) + "," + (l[1] >> 2) + "," + (l[2] >> 2);
+        let hit = memo.get(key);
+        if (hit === undefined) {
+          let bi = 0, bd = Infinity;
+          for (let i = 0; i < palette.length; i++) { const d = d2tone(l, palette[i].lab); if (d < bd) { bd = d; bi = i; } }
+          hit = chosen.every((i) => d2(palette[bi].lab, palette[i].lab) > 500) && bd < 250 ? bi : -1;
+          memo.set(key, hit);
+        }
+        total++;
+        if (hit >= 0) share.set(hit, (share.get(hit) || 0) + 1);
+      }
+      [...share].sort((a, b) => b[1] - a[1]).forEach(([i, n]) => {
+        if (n / total >= 0.006 && chosen.length < maxColors && chosen.every((j) => d2(palette[i].lab, palette[j].lab) > 500)) chosen.push(i);
+      });
+    }
     const subset = chosen.map((i) => palette[i]);
     const subRGB = subset.map((p) => hex2rgb(p.hex));
     function nearest(lab) {
       let bi = 0, bd = Infinity;
-      for (let i = 0; i < subset.length; i++) { const d = d2(lab, subset[i].lab); if (d < bd) { bd = d; bi = i; } }
+      for (let i = 0; i < subset.length; i++) { const d = (simple ? d2tone : d2)(lab, subset[i].lab); if (d < bd) { bd = d; bi = i; } }
       return bi;
     }
 
@@ -245,7 +274,9 @@
           const i = (y * S + v) * SW + x * S + u;
           if (empty[i]) continue;
           solid++;
-          tally[nearest(labs[i])] += labs[i][0] < 28 ? 1.5 : 1; // lo oscuro (ojos, contornos) pesa más
+          // ojos, contornos y filos de color vivo pesan más para que no se pierdan
+          const L = labs[i];
+          tally[nearest(L)] += L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? 2.8 : 1; // filos amarillos o dorados
         }
         let best = 0;
         for (let k = 1; k < tally.length; k++) if (tally[k] > tally[best]) best = k;
@@ -450,9 +481,9 @@
         const ci = pat.grid[y * pat.W + x];
         const [bx, by] = beadPos(L, x, y);
         if (ci === EMPTY) {
-          if (view.showEmpty) { // guía tenue solo al editar
-            ctx.globalAlpha = 1; ctx.strokeStyle = "#ddd3c4"; ctx.lineWidth = 1;
-            rr(ctx, bx + gap + 0.5, by + gap + 0.5, L.cw - gap * 2 - 1, L.ch - gap * 2 - 1, radius); ctx.stroke();
+          if (view.showEmpty) { // al editar: un punto marca la posición vacía (no es una cuenta)
+            ctx.globalAlpha = 1; ctx.fillStyle = "#cfc4b2";
+            ctx.beginPath(); ctx.arc(bx + L.cw / 2, by + L.ch / 2, Math.max(1, view.cell * 0.09), 0, 7); ctx.fill();
           }
           continue;
         }
@@ -465,7 +496,8 @@
         rr(ctx, bx + gap, by + gap, L.cw - gap * 2, L.ch - gap * 2, radius);
         ctx.fill();
         // contorno para que los colores claros se distingan del fondo
-        ctx.strokeStyle = "rgba(0,0,0,.22)"; ctx.lineWidth = 0.7; ctx.stroke();
+        const pale = col.text === "#111";
+        ctx.strokeStyle = pale ? "rgba(0,0,0,.45)" : "rgba(0,0,0,.22)"; ctx.lineWidth = pale ? 1 : 0.7; ctx.stroke();
         if (view.symbols && view.cell >= 9) {
           ctx.fillStyle = col.text;
           ctx.fillText(col.symbol, bx + L.cw / 2, by + L.ch / 2 + 0.5);

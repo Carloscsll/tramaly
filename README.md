@@ -6,7 +6,7 @@ para **Telar, Punto cuadrado, Brick stitch y Peyote**.
 ## Qué hace
 - Quita el fondo liso al subir la imagen (o a mano con varita y pincel).
 - **Cuenta solo las cuentas que lleva la pieza**, con margen, gramos aproximados, paquetes y costo.
-- Simplifica el dibujo: eliges cuántas cuentas (~150, ~250, ~500) y ajusta tamaño y colores, con tonos lisos y sin cuentas sueltas.
+- Simplifica el dibujo: eliges cuántas cuentas (~150, ~250, ~500, ~900) y ajusta tamaño y colores, con tonos lisos y sin cuentas sueltas.
 - Medida en cm o en cuentas, con medidas rápidas.
 - Edición cuenta por cuenta (pintar, rellenar, borrar, deshacer) y cambio o eliminación de colores.
 - "Mis colores": códigos, nombres y tonos propios; solo usa los marcados.

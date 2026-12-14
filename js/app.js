@@ -165,7 +165,12 @@
     $("zoom").value = Math.max(+$("zoom").min, Math.min(+$("zoom").max, Math.round(v)));
     $("vZoom").textContent = $("zoom").value; redraw();
   }
+  // si ella elige un zoom, se respeta; "Ajustar" vuelve al automático
+  const ZOOM_KEY = "tramaly.zoom";
+  const chosenZoom = () => Store.pref.get(ZOOM_KEY, null);
+  function userZoom(v) { setZoom(v); Store.pref.set(ZOOM_KEY, +$("zoom").value); }
   function fitZoom() {
+    if (chosenZoom()) { setZoom(chosenZoom()); return; }
     const wrap = $("chartWrap").clientWidth || 600;
     const cell = Math.floor((wrap - 70) / (state.pat.W + 0.5));
     setZoom(Math.max(11, Math.min(28, cell)));
@@ -292,7 +297,7 @@
     if (state.editing && state.pat.colors.length && !state.pat.colors.some((c) => c.m === state.paint)) state.paint = state.pat.colors[0].m;
     const z = +$("zoom").value;
     refresh();
-    if (state.editing) { setZoom(Math.max(z, 18)); notify("Toca o arrastra sobre la plantilla para pintar. Usa “Mover” para desplazarte.", "ok"); }
+    if (state.editing) { setZoom(chosenZoom() || Math.max(z, 18)); notify("Toca o arrastra sobre la plantilla para pintar. Usa “Mover” para desplazarte.", "ok"); }
     else fitZoom();
   });
   document.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => { state.tool = b.dataset.edit; renderTools(); }));
@@ -619,6 +624,8 @@
     else if (img.naturalWidth < +$("width").value * 4) notify("La imagen es pequeña (" + img.naturalWidth + "×" + img.naturalHeight + " px) y puede verse borrosa. Mejor una más grande.", "warn");
     else if (state.pat.emptyCount === 0 && $("bgColor").value === "none") notify("No detecté un fondo liso, así que cuento toda la imagen. Si hay fondo, usa “Quitar fondo” o “No usar” en su color.", "warn");
     else notify("Imagen cargada.", "ok");
+    if (+$("size").value && +$("size").value < 500 && state.pat.colors.length >= 6)
+      notify("Este dibujo tiene muchos detalles: con pocas cuentas no se parecerá tanto.", "warn", { action: { label: "Ver con ~900", fn: () => chooseSize("900") } });
     if (narrow()) setTimeout(() => goTo($("result")), 150);
   }
   function handleFile(f, extra) {
@@ -761,7 +768,7 @@
   $("widthCm").addEventListener("change", () => setWidthFromCm(parseFloat($("widthCm").value)));
   $("preset").addEventListener("change", () => { const v = parseFloat($("preset").value); $("preset").value = ""; setWidthFromCm(v); });
   // menos cuentas = también menos colores
-  const SIZE_COLORS = { 150: 5, 250: 7, 500: 9 };
+  const SIZE_COLORS = { 150: 6, 250: 8, 500: 10, 900: 12 };
   function chooseSize(v) {
     $("size").value = v;
     if (SIZE_COLORS[v]) { $("colors").value = SIZE_COLORS[v]; $("simple").checked = true; }
@@ -769,10 +776,10 @@
   }
   $("size").addEventListener("change", () => chooseSize($("size").value));
   $("sizes").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
-  $("zoom").addEventListener("input", () => setZoom(+$("zoom").value));
-  $("zoomIn").addEventListener("click", () => setZoom(+$("zoom").value + 3));
-  $("zoomOut").addEventListener("click", () => setZoom(+$("zoom").value - 3));
-  $("zoomFit").addEventListener("click", () => { if (state.pat) fitZoom(); });
+  $("zoom").addEventListener("input", () => userZoom(+$("zoom").value));
+  $("zoomIn").addEventListener("click", () => userZoom(+$("zoom").value + 3));
+  $("zoomOut").addEventListener("click", () => userZoom(+$("zoom").value - 3));
+  $("zoomFit").addEventListener("click", () => { Store.pref.set(ZOOM_KEY, null); if (state.pat) fitZoom(); });
   $("symbols").addEventListener("change", redraw);
   $("autoBg").addEventListener("change", () => Store.pref.set("tramaly.autobg", $("autoBg").checked));
   ["mExtra", "mPack", "mPrice", "mPerGram"].forEach((id) => $(id).addEventListener("input", () => {
