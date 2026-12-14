@@ -664,9 +664,14 @@
     if (!code) return {};
     notify("La IA está dibujando tu imagen… puede tardar un minuto.", "", { sticky: true });
     try {
+      // el modelo pide imágenes de entrada menores de 512 px
+      const sc = Math.min(1, 511 / Math.max(canvas.width, canvas.height)), mini = document.createElement("canvas");
+      mini.width = Math.max(1, Math.round(canvas.width * sc)); mini.height = Math.max(1, Math.round(canvas.height * sc));
+      const mx = mini.getContext("2d");
+      mx.fillStyle = "#fff"; mx.fillRect(0, 0, mini.width, mini.height); mx.drawImage(canvas, 0, 0, mini.width, mini.height);
       const res = await fetch(aiUrl(), {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, image: canvas.toDataURL("image/png").split(",")[1] }),
+        body: JSON.stringify({ code, image: mini.toDataURL("image/png").split(",")[1], width: mini.width, height: mini.height }),
         signal: AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined,
       });
       const data = await res.json().catch(() => ({}));

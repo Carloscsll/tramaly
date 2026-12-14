@@ -1,22 +1,20 @@
 /*
- * Servidor de "Rediseñar con IA" (Cloudflare Worker).
- * La clave NO va en este archivo: se guarda como secreto en Cloudflare.
+ * Servidor de la IA (Cloudflare Worker con Workers AI).
+ * Gratis en el plan Workers Free: hay un cupo diario y al agotarse solo da error, no cobra.
  *
- * Secretos:  GEMINI_API_KEY  (tu clave de Google)
- *            ACCESS_CODE     (código largo que escribirá la clienta en la app)
- * Opcional:  GEMINI_MODEL
+ * Binding:  AI           (Workers AI)
+ * Secreto:  ACCESS_CODE  (código largo que escribirá la clienta en la app)
  */
 const ORIGINS = ["https://tramaly.vercel.app", "https://carloscsll.github.io", "http://localhost:8765"];
-const MODEL = "gemini-nano-banana-3";
-const MAX_IMAGE = 6_000_000; // caracteres base64
+const MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
+const MAX_IMAGE = 2_000_000; // caracteres base64
 
-// La instrucción vive aquí para que nadie use tu clave para otra cosa
+// La instrucción vive aquí para que nadie use tu cupo para otra cosa
 const PROMPT =
-  "Redraw this picture as very simple pixel art for a beadwork pattern. " +
-  "At most 30 squares wide and 40 squares tall. Big square cells, all the same size, perfectly aligned, no grid lines. " +
-  "Flat colors, no shading or gradients, at most 10 colors. Dark outline around the figure. " +
-  "Exaggerate what matters (eyes, face, main shapes) and remove tiny details, stars, rays and textures. " +
-  "The subject must be instantly recognizable. Plain single-color background that is not used in the drawing.";
+  "Redraw the picture in image 0 as a very simple flat cartoon icon for a small beadwork pattern. " +
+  "Keep the same subject, pose and main colors. Big simple shapes, flat solid colors, no shading, no gradients, " +
+  "thick dark outlines. Exaggerate the face and main features, remove tiny details, textures, stars and rays. " +
+  "Centered, whole figure visible, plain pure white background.";
 
 export default {
   async fetch(request, env) {
@@ -31,7 +29,7 @@ export default {
 
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
     if (request.method !== "POST" || !ORIGINS.includes(origin)) return reply(403, { error: "No permitido." });
-    if (!env.GEMINI_API_KEY || !env.ACCESS_CODE) return reply(500, { error: "Faltan los secretos en el servidor." });
+    if (!env.AI || !env.ACCESS_CODE) return reply(500, { error: "Falta el binding AI o el código en el servidor." });
 
     let body;
     try { body = await request.json(); } catch { return reply(400, { error: "Solicitud no válida." }); }
@@ -39,19 +37,24 @@ export default {
     const image = typeof body.image === "string" ? body.image : "";
     if (!image || image.length > MAX_IMAGE || !/^[A-Za-z0-9+/=]+$/.test(image)) return reply(400, { error: "La imagen falta o es demasiado grande." });
 
-    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-      method: "POST",
-      headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json", "Api-Revision": "2026-05-20" },
-      body: JSON.stringify({
-        model: env.GEMINI_MODEL || MODEL,
-        input: [{ type: "text", text: PROMPT }, { type: "image", mime_type: "image/png", data: image }],
-        response_format: { type: "image" },
-      }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) return reply(502, { error: "Google respondió con error " + res.status + ": " + ((data && data.error && data.error.message) || "sin detalle") });
-    const out = (data && data.steps || []).filter((s) => s.type === "model_output").flatMap((s) => s.content || []).find((c) => c.type === "image" && c.data);
-    if (!out) return reply(502, { error: "La IA no devolvió una imagen. Intenta con otra foto." });
-    return reply(200, { image: out.data, mime: out.mime_type || "image/png" });
+    // salida con la misma proporción, lado mayor de 768 y múltiplos de 16
+    const w = Number(body.width) || 1, h = Number(body.height) || 1;
+    const side = (v) => String(Math.min(768, Math.max(256, Math.round((v * 768) / Math.max(w, h) / 16) * 16)));
+
+    try {
+      const form = new FormData();
+      form.append("input_image_0", new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: "image/png" }), "imagen.png");
+      form.append("prompt", PROMPT);
+      form.append("width", side(w));
+      form.append("height", side(h));
+      const packed = new Response(form);
+      const out = await env.AI.run(MODEL, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } });
+      if (!out || !out.image) return reply(502, { error: "La IA no devolvió una imagen. Intenta con otra foto." });
+      return reply(200, { image: out.image, mime: out.image.startsWith("/9j/") ? "image/jpeg" : "image/png" });
+    } catch (err) {
+      const msg = String((err && err.message) || err);
+      if (/neuron|allocation|quota|4006/i.test(msg)) return reply(429, { error: "Se acabó el cupo gratis de hoy. Vuelve a intentar mañana." });
+      return reply(502, { error: "La IA falló: " + msg.slice(0, 200) });
+    }
   },
 };
