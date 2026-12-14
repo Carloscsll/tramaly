@@ -1,4 +1,6 @@
-# Activar "Rediseñar con IA"
+# Activar el redibujo automático con IA
+
+Al activarlo, cada imagen que se sube se envía a Google Gemini y **cada una se cobra**.
 
 La clave de Gemini se guarda solo en Cloudflare. **No la pegues en el código, en GitHub ni en un chat.**
 

@@ -1,3 +1,4 @@
-/* Dirección del servidor de "Rediseñar con IA" (ver server/README.md). Vacío = botón oculto.
+/* Dirección del servidor de IA (ver server/README.md). Con dirección, cada imagen nueva se redibuja sola.
+   Vacío = sin IA.
    Aquí NUNCA va la clave de Gemini. */
 window.TRAMALY_CONFIG = { aiUrl: "" };

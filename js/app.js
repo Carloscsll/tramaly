@@ -649,13 +649,66 @@
 
   // ---------- Imagen ----------
   const MAX_MB = 20;
-  async function loadImage(src, name, revoke) {
+
+  // ---------- IA automática (servidor propio; ver server/README.md) ----------
+  const aiUrl = () => (window.TRAMALY_CONFIG || {}).aiUrl || "";
+  const CODE_KEY = "tramaly.aicode";
+  let aiDeclined = false, loadSeq = 0;
+  /** Pide el redibujo. Devuelve {src}, {error} o {} si no se usa la IA. */
+  async function askAI(canvas) {
+    let code = Store.pref.get(CODE_KEY, "");
+    if (!code && !aiDeclined) {
+      code = (prompt("Escribe tu código de acceso para la IA (solo se pide una vez):") || "").trim();
+      aiDeclined = !code;
+    }
+    if (!code) return {};
+    notify("La IA está dibujando tu imagen… puede tardar un minuto.", "", { sticky: true });
+    try {
+      const res = await fetch(aiUrl(), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, image: canvas.toDataURL("image/png").split(",")[1] }),
+        signal: AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) Store.pref.set(CODE_KEY, "");
+      if (!res.ok || !/^image\/(png|jpeg|webp)$/.test(data.mime)) return { error: data.error || "el servidor no respondió bien" };
+      Store.pref.set(CODE_KEY, code);
+      return { src: "data:" + data.mime + ";base64," + data.image };
+    } catch (err) {
+      console.error(err);
+      return { error: "no hubo conexión o tardó demasiado" };
+    }
+  }
+  const smallCopy = (img) => {
+    const sc = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c;
+  };
+
+  async function loadImage(src, name, revoke, useAI) {
+    const seq = ++loadSeq;
     const drop = $("drop");
     drop.classList.add("busy");
     let img;
     try { img = await loadElement(src); if (!img.naturalWidth) throw new Error(); }
     catch { notify("No se pudo leer esa imagen. Puede estar dañada o en un formato que el navegador no abre; prueba con JPG o PNG.", "error"); return; }
     finally { drop.classList.remove("busy"); if (revoke) setTimeout(() => URL.revokeObjectURL(src), 1000); }
+    let original = null, aiError = "";
+    if (useAI && aiUrl()) {
+      const copy = smallCopy(img);
+      if (!P.pixelGrid(copy)) { // si ya es pixel art no hace falta pagar otro redibujo
+        drop.classList.add("busy");
+        const out = await askAI(copy);
+        drop.classList.remove("busy");
+        if (seq !== loadSeq) return; // ya subió otra imagen
+        if (out.src) {
+          try { img = await loadElement(out.src); original = copy.toDataURL("image/png"); }
+          catch { aiError = "la imagen que devolvió no se pudo abrir"; }
+        } else aiError = out.error || "";
+        $("msg").hidden = true;
+      }
+    }
     if (saveTimer) await save();
     clearTimeout(regenTimer);
     Background.load(img);
@@ -681,6 +734,8 @@
     else notify("Imagen cargada.", "ok");
     if (!grid && +$("size").value && +$("size").value < 500 && state.pat.colors.length >= 6)
       notify("Este dibujo tiene muchos detalles: con pocas cuentas no se parecerá tanto.", "warn", { action: { label: "Ver con ~900", fn: () => chooseSize("900") } });
+    if (original) notify("La IA redibujó tu imagen para que se entienda mejor.", "ok", { action: { label: "Usar mi original", fn: () => loadImage(original, name) } });
+    else if (aiError) notify("No pude usar la IA (" + aiError + "). Usé tu imagen tal cual.", "warn", { sticky: true });
     if (narrow()) setTimeout(() => goTo($("result")), 150);
   }
   function handleFile(f, extra) {
@@ -693,7 +748,7 @@
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(name)) { notify("“" + name + "” no es una imagen. Usa JPG, PNG, WEBP o GIF.", "error"); return; }
     if (f.size > MAX_MB * 1048576) { notify("La imagen pesa " + fmt(f.size / 1048576, 1) + " MB; el máximo es " + MAX_MB + " MB.", "error"); return; }
     if (f.size === 0) { notify("El archivo está vacío.", "error"); return; }
-    loadImage(URL.createObjectURL(f), name, true).then(() => { if (extra > 1) notify("Elegiste varias imágenes; se usó solo la primera.", "warn"); });
+    loadImage(URL.createObjectURL(f), name, true, true).then(() => { if (extra > 1) notify("Elegiste varias imágenes; se usó solo la primera.", "warn"); });
   }
   const fileInput = $("file"), drop = $("drop");
   fileInput.addEventListener("change", () => {
@@ -827,44 +882,13 @@
   function chooseSize(v) {
     if (v === "pixel" && Background.ready() && !P.pixelGrid(Background.source($("bgColor").value === "none"))) {
       applySettings(state.settings);
-      notify("Esta imagen no es pixel art de cuadros parejos. Usa la instrucción para IA y sube el dibujo que te dé.", "warn");
+      notify("Esta imagen no es pixel art de cuadros parejos. Elige otro tamaño.", "warn");
       return;
     }
     $("size").value = v;
     if (SIZE_COLORS[v]) { $("colors").value = SIZE_COLORS[v]; $("simple").checked = true; }
     syncControls(); requestRegen();
   }
-  $("aiCopy").addEventListener("click", async () => {
-    const t = $("aiPrompt");
-    try { await navigator.clipboard.writeText(t.value); notify("Instrucción copiada. Pégala en la IA junto con tu imagen.", "ok"); }
-    catch { t.focus(); t.select(); notify("Selecciona el texto y cópialo.", "warn"); }
-  });
-  // ---------- Rediseñar con IA (servidor propio; ver server/README.md) ----------
-  const aiUrl = () => (window.TRAMALY_CONFIG || {}).aiUrl || "";
-  const CODE_KEY = "tramaly.aicode";
-  $("aiGo").addEventListener("click", async () => {
-    if (!Background.ready()) { notify("Primero sube una imagen.", "warn"); return; }
-    let code = Store.pref.get(CODE_KEY, "");
-    if (!code) code = (prompt("Escribe tu código de acceso para la IA:") || "").trim();
-    if (!code) return;
-    if (!confirm("La imagen se enviará a Google Gemini para redibujarla. Cada intento tiene un costo pequeño. ¿Continuar?")) return;
-    const btn = $("aiGo"), name = $("projName").value.replace(/ \(IA\)$/, "");
-    btn.disabled = true; btn.textContent = "Dibujando… puede tardar un minuto";
-    try {
-      const res = await fetch(aiUrl(), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, image: Background.dataURL().split(",")[1] }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) Store.pref.set(CODE_KEY, "");
-      if (!res.ok || !/^image\/(png|jpeg|webp)$/.test(data.mime)) throw new Error(data.error || "El servidor no respondió bien.");
-      Store.pref.set(CODE_KEY, code);
-      await loadImage("data:" + data.mime + ";base64," + data.image, name + " (IA)");
-    } catch (err) {
-      console.error(err);
-      notify(err instanceof TypeError ? "No se pudo conectar con la IA. Revisa tu internet." : err.message, "error");
-    } finally { btn.disabled = false; btn.textContent = "✨ Rediseñar con IA"; }
-  });
   $("adjReset").addEventListener("click", () => { resetAdjust(); syncControls(); requestRegen(); });
   $("size").addEventListener("change", () => chooseSize($("size").value));
   document.querySelectorAll(".sizes [data-size]").forEach((b) => b.addEventListener("click", () => chooseSize(b.dataset.size)));
@@ -888,7 +912,6 @@
   async function showApp(s) {
     $("login").hidden = true; $("app").hidden = false; $("dock").hidden = false;
     $("whoName").textContent = s.name;
-    $("aiGo").hidden = !aiUrl();
     state.user = s;
     Palette.load(s.user, paletteChanged);
     fillBgColors(); loadMaterialPrefs();
