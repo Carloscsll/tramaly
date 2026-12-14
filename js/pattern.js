@@ -295,7 +295,7 @@
    * Líneas finas del dibujo (plumas, alas, pliegues): se buscan a buena resolución y se
    * marcan con un tono más oscuro del mismo color, solo donde de otro modo no se verían.
    */
-  function detailLines(src, mirror, grid, W, H, tech, subset, palette) {
+  function detailLines(src, mirror, grid, W, H, tech, subset, palette, eyes) {
     const T = Math.max(6, Math.min(20, Math.round(900 / Math.max(W, H))));
     const BW = W * T, BH = H * T;
     const cv = document.createElement("canvas");
@@ -317,7 +317,7 @@
 
     const filled = (c) => grid[c] !== EMPTY;
     const near = (c) => neighbors(tech, W, H, c);
-    const inner = (c) => filled(c) && near(c).filter(filled).length >= (TECHS[tech].offset ? 6 : 4);
+    const inner = (c) => filled(c) && near(c).filter(filled).length >= (TECHS[tech].offset ? 5 : 4);
     const mark = new Uint8Array(W * H), lo = Math.floor(T * 0.15), hi = Math.ceil(T * 0.85);
     for (let c = 0; c < W * H; c++) {
       if (!inner(c)) continue;
@@ -330,10 +330,15 @@
       if (n >= T * 0.6 && Math.max(x1 - x0, y1 - y0) >= T * 0.45) mark[c] = 1;
     }
 
+    // alrededor de ojos y boca no se rayan cuentas, para que se distingan
+    const clear = new Set(eyes);
+    for (let ring = 0; ring < 2; ring++) for (const c of [...clear]) near(c).forEach((j) => clear.add(j));
+    clear.forEach((c) => (mark[c] = 0));
+
     // cierra huecos de una cuenta para que el trazo se vea seguido y no punteado
     const raw = Uint8Array.from(mark);
     for (let c = 0; c < W * H; c++) {
-      if (raw[c] || !inner(c)) continue;
+      if (raw[c] || clear.has(c) || !inner(c)) continue;
       const on = near(c).filter((j) => raw[j]);
       if (on.some((a) => on.some((b) => a < b && !near(a).includes(b)))) mark[c] = 1;
     }
@@ -348,18 +353,22 @@
       if (group.length >= 3) runs.push(group);
     }
     runs.sort((a, b) => b.length - a.length);
-    let budget = Math.round(grid.filter((v) => v !== EMPTY).length * 0.12);
+    let budget = Math.round(grid.filter((v) => v !== EMPTY).length * 0.24);
     const before = Uint8Array.from(grid);
     const shade = new Map();
     const darker = (k) => {
       if (shade.has(k)) return shade.get(k);
       const base = subset[k].lab;
       let pick = null, score = Infinity;
+      const chroma = Math.hypot(base[1], base[2]), angle = Math.atan2(base[2], base[1]);
       palette.forEach((p) => {
-        const drop = base[0] - p.lab[0], hue = Math.hypot(base[1] - p.lab[1], base[2] - p.lab[2]);
-        const chroma = Math.hypot(base[1], base[2]);
-        if (p.shine || drop < 15 || hue > 32 || (chroma > 8 && Math.hypot(p.lab[1], p.lab[2]) < chroma * 0.7)) return; // sin grises sobre colores cálidos
-        const s = hue + Math.abs(drop - 24);
+        const drop = base[0] - p.lab[0], c = Math.hypot(p.lab[1], p.lab[2]);
+        if (p.shine || drop < 18) return;
+        let turn = Math.abs(Math.atan2(p.lab[2], p.lab[1]) - angle);
+        if (turn > Math.PI) turn = Math.PI * 2 - turn;
+        // mismo tono pero claramente más oscuro, para que la línea se note
+        if (chroma > 12 && (turn > 0.75 || c < chroma * 0.35)) return;
+        const s = (chroma > 12 ? turn * 30 : c) + Math.abs(drop - 28);
         if (s < score) { score = s; pick = p; }
       });
       let out = k;
@@ -378,7 +387,7 @@
         near(c).forEach((j) => { if (filled(j) && !mark[j]) { tally.set(before[j], (tally.get(before[j]) || 0) + 1); total++; } });
         if (!total) continue;
         const [base, n] = [...tally].sort((a, b) => b[1] - a[1])[0];
-        if (n / total < 0.6) continue; // entre dos colores distintos la línea ya se nota
+        if (n / total < 0.7) continue; // entre dos colores distintos la línea ya se nota
         const k = darker(base);
         if (k !== base) { grid[c] = k; budget--; }
       }
@@ -613,7 +622,8 @@
           grid[c] = [...n].sort((a, b) => b[1] - a[1])[0][0];
         }
       }
-      if (!pixel) detailLines(src, opts.mirror, grid, W, H, tech, subset, palette);
+      if (!pixel) detailLines(src, opts.mirror, grid, W, H, tech, subset, palette,
+        features.flatMap((blob) => blob.map((i) => Math.floor(Math.floor(i / SW) / S) * W + Math.floor((i % SW) / S))));
       // ojos y boca: se marcan al final para que la limpieza no los borre
       let ink = 0;
       for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
