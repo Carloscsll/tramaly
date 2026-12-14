@@ -14,6 +14,8 @@ const PROMPT =
   "Redraw the picture in image 0 as a very simple flat cartoon icon for a small beadwork pattern. " +
   "Keep the same subject, pose and main colors. Big simple shapes, flat solid colors, no shading, no gradients, " +
   "thick dark outlines. Exaggerate the face and main features, remove tiny details, textures, stars and rays. " +
+  "If there is a face or animal, draw the eyes clearly and slightly bigger, as solid dark shapes well separated " +
+  "from each other, plus a simple visible mouth or beak. " +
   "Centered, whole figure visible, plain pure white background.";
 
 export default {

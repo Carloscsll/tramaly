@@ -67,7 +67,6 @@
     Object.entries(OUTPUTS).forEach(([id, out]) => ($(out).textContent = $(id).value));
     $("techs").querySelectorAll(".tech").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === state.tech));
     document.querySelectorAll(".sizes [data-size]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.size === $("size").value));
-    $("dither").disabled = $("simple").checked;
     $("adjNote").hidden = ADJUST.every((id) => +$(id).value === 0);
     if (document.activeElement !== $("widthCm")) $("widthCm").value = P.cmForWidth(+$("width").value, state.tech, $("bead").value).toFixed(1);
   }
@@ -867,7 +866,15 @@
     $(id).addEventListener("input", () => { if (id === "width") $("size").value = "free"; syncControls(); if (!state.edited) regenSoon(); });
     $(id).addEventListener("change", () => { if (state.edited) requestRegen(); });
   });
-  ["simple", "bead", "dither", "mirror", "bgColor"].forEach((id) => $(id).addEventListener("change", () => { syncControls(); requestRegen(); }));
+  ["simple", "bead", "dither", "mirror", "bgColor"].forEach((id) => $(id).addEventListener("change", () => {
+    // difuminado y colores lisos son opuestos: al activar uno se apaga el otro
+    if (id === "dither" && $("dither").checked) {
+      $("simple").checked = false;
+      if ($("size").value === "pixel") $("size").value = "free";
+    }
+    if (id === "simple" && $("simple").checked) $("dither").checked = false;
+    syncControls(); requestRegen();
+  }));
   $("start").addEventListener("change", () => {
     if (state.settings) state.settings.start = $("start").value;
     state.step = -1; refresh();

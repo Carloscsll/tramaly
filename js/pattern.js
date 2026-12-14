@@ -161,6 +161,42 @@
    * opts: {img, width, tech, bead, maxColors, dither, mirror, brightness,
    *        contrast, saturation, palette:[{id,code,name,hex}], bg:"none"|"#rrggbb", simple, rows (pixel art)}
    */
+  /**
+   * Busca manchas oscuras pequeñas y redondeadas sobre zona clara (ojos, nariz, boca)
+   * en la imagen de trabajo. Devuelve la lista de píxeles de cada una.
+   */
+  function findFeatures(labs, empty, SW, SH, S) {
+    const seen = new Uint8Array(SW * SH), out = [];
+    const dark = (i) => !empty[i] && labs[i][0] < 42;
+    for (let start = 0; start < SW * SH; start++) {
+      if (seen[start] || !dark(start)) continue;
+      const blob = [start];
+      seen[start] = 1;
+      let x0 = SW, x1 = 0, y0 = SH, y1 = 0, sumL = 0;
+      for (let k = 0; k < blob.length; k++) {
+        const i = blob[k], x = i % SW, y = (i - x) / SW;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        sumL += labs[i][0];
+        for (const j of [x > 0 ? i - 1 : -1, x < SW - 1 ? i + 1 : -1, i - SW, i + SW]) {
+          if (j >= 0 && j < SW * SH && !seen[j] && dark(j)) { seen[j] = 1; blob.push(j); }
+        }
+      }
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      // ni ruido, ni contornos largos, ni zonas grandes
+      if (blob.length < S * S * 0.12 || blob.length > S * S * 3.5 || w > S * 3.5 || h > S * 2 || blob.length < w * h * 0.4) continue;
+      // tiene que resaltar: lo de alrededor mucho más claro
+      let light = 0, around = 0;
+      const m = Math.max(2, Math.round(S * 0.6));
+      for (let y = y0 - m; y <= y1 + m; y++) for (let x = x0 - m; x <= x1 + m; x++) {
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1) continue;
+        around++;
+        if (x >= 0 && y >= 0 && x < SW && y < SH && !empty[y * SW + x] && labs[y * SW + x][0] > Math.max(58, sumL / blob.length + 25)) light++;
+      }
+      if (light > around * 0.6) out.push(blob);
+    }
+    return out;
+  }
+
   function generate(opts) {
     const { img, tech, bead, maxColors } = opts;
     const pixel = opts.rows > 0, simple = pixel || opts.simple;
@@ -294,6 +330,10 @@
         chosen.push(palette.map((p, i) => [i, d2(mean, p.lab) + p.shine]).sort((a, b) => a[1] - b[1])[0][0]);
       }
     }
+    const features = simple && !pixel ? findFeatures(labs, empty, SW, SH, S) : [];
+    if (features.length && chosen.every((i) => palette[i].lab[0] > 32)) {
+      chosen.push(palette.map((p, i) => [i, p.lab[0] + p.shine]).sort((a, b) => a[1] - b[1])[0][0]);
+    }
     const subset = chosen.map((i) => palette[i]);
     const subRGB = subset.map((p) => hex2rgb(p.hex));
     function nearest(lab) {
@@ -341,6 +381,19 @@
         grid[y * W + x] = solid < (S - skip * 2) * (S - skip * 2) * 0.4 ? EMPTY : best;
       }
       if (!pixel) tidy(grid, W, H, subset); // en pixel art cada cuadro es intencional
+      // ojos y boca: se marcan al final para que la limpieza no los borre
+      let ink = 0;
+      for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
+      for (const blob of features) {
+        const cells = new Map();
+        for (const i of blob) {
+          const x = i % SW, cell = Math.floor((i - x) / SW / S) * W + Math.floor(x / S);
+          cells.set(cell, (cells.get(cell) || 0) + 1);
+        }
+        const best = Math.max(...cells.values());
+        // al menos una cuenta; más solo si la mancha de verdad cubre otra
+        for (const [cell, n] of cells) if (grid[cell] !== EMPTY && (n === best || n >= S * S * 0.35)) grid[cell] = ink;
+      }
       if (grid.every((v) => v === EMPTY)) throw new Error("empty");
     } else {
       for (let i = 0; i < W * H; i++) grid[i] = empty[i] ? EMPTY : nearest(labs[i]);
