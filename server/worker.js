@@ -11,11 +11,11 @@ const MAX_IMAGE = 2_000_000; // caracteres base64
 
 // La instrucción vive aquí para que nadie use tu cupo para otra cosa
 const PROMPT =
-  "Redraw the picture in image 0 as a very simple flat cartoon icon for a small beadwork pattern. " +
-  "Keep the same subject, pose and main colors. Big simple shapes, flat solid colors, no shading, no gradients, " +
-  "thick dark outlines. Exaggerate the face and main features, remove tiny details, textures, stars and rays. " +
-  "If there is a face or animal, draw the eyes clearly and slightly bigger, as solid dark shapes well separated " +
-  "from each other, plus a simple visible mouth or beak. " +
+  "Redraw the subject of image 0 as a small flat beadwork charm design, like a handmade Miyuki bead pendant. " +
+  "Keep the same subject, pose and main colors. Only a few large areas of flat solid color (3 to 6 colors), " +
+  "NO black outlines, NO shading, NO gradients, NO texture, no tiny details, no stars or rays. " +
+  "Simple compact silhouette with every part joined to the body, slightly chunky thin parts such as beaks and legs. " +
+  "If there is a face or animal, draw each eye as one solid dark dot. " +
   "Centered, whole figure visible, plain pure white background.";
 
 export default {

@@ -260,27 +260,34 @@
     }
   }
 
-  /** Si el dibujo trae contorno oscuro, lo completa en la orilla para que no salga punteado. */
-  function outline(grid, W, H, S, labs, empty, subset) {
-    let ink = 0;
-    for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
-    if (subset[ink].lab[0] > 32) return;
-    const out = (x, y) => x < 0 || y < 0 || x >= W || y >= H || grid[y * W + x] === EMPTY;
-    const edge = [];
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (out(x, y) || !(out(x - 1, y) || out(x + 1, y) || out(x, y - 1) || out(x, y + 1))) continue;
-      let dark = 0, solid = 0;
-      for (let v = 0; v < S; v++) for (let u = 0; u < S; u++) {
-        const i = (y * S + v) * W * S + x * S + u;
-        if (empty[i]) continue;
-        solid++;
-        if (labs[i][0] < 35) dark++;
+  /**
+   * Píxeles de líneas oscuras delgadas (contornos del dibujo): son más finas que una
+   * cuenta, así que no deben votar. Las manchas gruesas (ojos, zonas negras) se quedan.
+   */
+  function thinLines(labs, empty, SW, SH, r) {
+    const N = SW * SH, dark = new Uint8Array(N);
+    for (let i = 0; i < N; i++) dark[i] = !empty[i] && labs[i][0] < 38 ? 1 : 0;
+    // apertura: se encoge y se vuelve a crecer; lo que no regresa era línea
+    const pass = (src, all) => {
+      let cur = src;
+      for (const step of [1, SW]) {
+        const next = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+          let v = all ? 1 : 0;
+          for (let k = -r; k <= r; k++) {
+            const j = i + k * step;
+            const inside = j >= 0 && j < N && (step !== 1 || Math.floor(j / SW) === Math.floor(i / SW));
+            const b = inside ? cur[j] : 0;
+            v = all ? v & b : v | b;
+          }
+          next[i] = v;
+        }
+        cur = next;
       }
-      edge.push([y * W + x, solid ? dark / solid : 0]);
-    }
-    // una línea delgada no debe tapar las franjas de color de la orilla
-    if (edge.filter((e) => e[1] >= 0.22).length < edge.length * 0.6) return;
-    edge.forEach(([cell, share]) => { if (share >= 0.15) grid[cell] = ink; });
+      return cur;
+    };
+    const open = pass(pass(dark, true), false);
+    return dark.map((v, i) => (v && !open[i] ? 1 : 0));
   }
 
   function generate(opts) {
@@ -472,24 +479,45 @@
       let yellow = 0, filled = 0;
       for (let i = 0; i < N; i++) if (!empty[i]) { filled++; if (labs[i][0] > 70 && labs[i][2] > 48) yellow++; }
       const trim = yellow < filled * 0.08 ? 2.8 : 1;
+      // bloques de color limpios, como una pieza tejida: las líneas del dibujo no votan
+      const line = pixel ? null : thinLines(labs, empty, SW, SH, Math.max(1, Math.round(S * 0.3)));
       const skip = pixel ? Math.floor(S / 4) : 0; // en pixel art manda el centro del cuadro
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         tally.fill(0);
-        let solid = 0;
+        let solid = 0, painted = 0;
         for (let v = skip; v < S - skip; v++) for (let u = skip; u < S - skip; u++) {
           const i = (y * S + v) * SW + x * S + u;
           if (empty[i]) continue;
           solid++;
+          if (line && line[i]) continue;
+          painted++;
           // ojos, contornos y filos de color vivo pesan más para que no se pierdan
           const L = labs[i];
           tally[nearest(L)] += pixel ? 1 : L[0] < 28 ? 1.35 : L[0] > 70 && L[2] > 48 ? trim : 1; // filos amarillos o dorados
+        }
+        if (!painted) { // cuenta que solo cae sobre la línea (un pico, un hilo)
+          for (let v = skip; v < S - skip; v++) for (let u = skip; u < S - skip; u++) {
+            const i = (y * S + v) * SW + x * S + u;
+            if (!empty[i]) tally[nearest(labs[i])]++;
+          }
         }
         let best = 0;
         for (let k = 1; k < tally.length; k++) if (tally[k] > tally[best]) best = k;
         grid[y * W + x] = solid < (S - skip * 2) * (S - skip * 2) * 0.4 ? EMPTY : best;
       }
       if (!pixel) tidy(grid, W, H, subset); // en pixel art cada cuadro es intencional
-      outline(grid, W, H, S, labs, empty, subset);
+      // fuera las motas oscuras sueltas (restos de líneas); los ojos se vuelven a poner abajo
+      if (!pixel) {
+        const before = Uint8Array.from(grid);
+        for (let c = 0; c < W * H; c++) {
+          if (before[c] === EMPTY || subset[before[c]].lab[0] >= 25) continue;
+          const near = neighbors(tech, W, H, c).map((j) => before[j]).filter((v) => v !== EMPTY);
+          if (near.length < 4 || near.includes(before[c])) continue;
+          const n = new Map();
+          near.forEach((v) => n.set(v, (n.get(v) || 0) + 1));
+          grid[c] = [...n].sort((a, b) => b[1] - a[1])[0][0];
+        }
+      }
       // ojos y boca: se marcan al final para que la limpieza no los borre
       let ink = 0;
       for (let k = 1; k < subset.length; k++) if (subset[k].lab[0] < subset[ink].lab[0]) ink = k;
