@@ -713,7 +713,7 @@
       bins.set(k, (bins.get(k) || 0) + 1);
     }
     const top = [...bins.values()].sort((a, b) => b - a).slice(0, 8).reduce((a, b) => a + b, 0);
-    return fg > 0 && flat / fg >= 0.52 && top / fg >= 0.75;
+    return fg > 0 && flat / fg >= 0.55 && top / fg >= 0.65;
   }
 
   async function loadImage(src, name, revoke, useAI) {
